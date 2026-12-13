@@ -5,7 +5,6 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -21,9 +20,6 @@ const RADIO_POLL: Duration = Duration::from_millis(500);
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(250);
 const WATCH_RETRY: Duration = Duration::from_secs(1);
-const HOST_BACK: Duration = Duration::from_secs(3);
-
-static HOSTS: AtomicUsize = AtomicUsize::new(0);
 
 const HOSTAPD: &str = "/usr/sbin/hostapd";
 const IFACE: &str = "wlan0";
@@ -84,12 +80,11 @@ enum Cmd<'a> {
     Off,
     Bt(bool),
     Shell(bool),
-    Gateway(&'a str),
     Empty,
     Unknown(&'a str),
 }
 
-pub fn serve<S: std::io::Read + Write>(io: &mut S, ap: &Mutex<Ap>, gone: impl Fn() -> bool) {
+pub fn serve<S: std::io::Read + Write>(io: &mut S, ap: &Mutex<Ap>) {
     let mut reader = BufReader::new(io);
     let mut wanted = Wanted::default();
     let mut line = String::new();
@@ -135,15 +130,7 @@ pub fn serve<S: std::io::Read + Write>(io: &mut S, ap: &Mutex<Ap>, gone: impl Fn
             }
             Cmd::Deauth => format!("deauth {}\nok\n", deauth()),
             Cmd::Watch => {
-                HOSTS.fetch_add(1, Ordering::SeqCst);
-                watch(reader.get_mut(), &gone);
-                HOSTS.fetch_sub(1, Ordering::SeqCst);
-                std::thread::sleep(HOST_BACK);
-                let mut ap = held(ap);
-                if HOSTS.load(Ordering::SeqCst) == 0 && running() {
-                    stop(&mut ap);
-                    println!("[wifid] host gone, access point down until the next apply");
-                }
+                watch(reader.get_mut());
                 return;
             }
             Cmd::Save => match save(&held(ap)) {
@@ -164,10 +151,6 @@ pub fn serve<S: std::io::Read + Write>(io: &mut S, ap: &Mutex<Ap>, gone: impl Fn
                 }
             }
             Cmd::Shell(up) => match shell(up) {
-                Ok(()) => "ok\n".into(),
-                Err(e) => format!("error {e}\n"),
-            },
-            Cmd::Gateway(text) => match gateway(text) {
                 Ok(()) => "ok\n".into(),
                 Err(e) => format!("error {e}\n"),
             },
@@ -195,7 +178,6 @@ fn command(line: &str) -> Cmd<'_> {
         "watch" => Cmd::Watch,
         "on" => Cmd::On,
         "off" => Cmd::Off,
-        "gateway" => Cmd::Gateway(rest.trim()),
         "bt" => match rest.trim() {
             "on" => Cmd::Bt(true),
             "off" => Cmd::Bt(false),
@@ -210,16 +192,6 @@ fn command(line: &str) -> Cmd<'_> {
         },
         _ => Cmd::Unknown(head),
     }
-}
-
-fn gateway(text: &str) -> Result<(), String> {
-    use livi_base::run::GATEWAY;
-    if text == "off" {
-        let _ = std::fs::remove_file(GATEWAY);
-        return Ok(());
-    }
-    livi_base::fs::write_atomic(std::path::Path::new(GATEWAY), text, livi_base::fs::SHARED)
-        .map_err(|e| format!("{GATEWAY}: {e}"))
 }
 
 fn shell(up: bool) -> Result<(), String> {
@@ -439,7 +411,7 @@ fn deauth() -> usize {
     }
 }
 
-fn watch<W: Write>(out: &mut W, gone: &impl Fn() -> bool) {
+fn watch<W: Write>(out: &mut W) {
     let ctrl = hostapd::ctrl(IFACE);
     loop {
         let attached = hostapd::watch(&ctrl, |station| {
@@ -448,9 +420,9 @@ fn watch<W: Write>(out: &mut W, gone: &impl Fn() -> bool) {
                 Some(Station::Left(mac)) => format!("left {mac}\n"),
                 None => "\n".to_string(),
             };
-            !gone() && out.write_all(line.as_bytes()).is_ok()
+            out.write_all(line.as_bytes()).is_ok()
         });
-        if attached.is_ok() || gone() || out.write_all(b"\n").is_err() {
+        if attached.is_ok() || out.write_all(b"\n").is_err() {
             return;
         }
         std::thread::sleep(WATCH_RETRY);
@@ -465,9 +437,6 @@ fn off(ap: &mut Ap) {
 fn bluetooth(up: bool) -> Result<(), String> {
     if !up {
         livi_radio("bt-off", "btd would not stop")?;
-        if let Err(e) = livi_link_hci::reset() {
-            eprintln!("[wifid] {BT} reset: {e}");
-        }
         return livi_link_hci::hci::down(BT_DEV)
             .map_err(|e| format!("{BT} would not go down: {e}"));
     }

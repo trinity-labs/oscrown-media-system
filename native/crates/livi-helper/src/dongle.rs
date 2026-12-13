@@ -82,7 +82,6 @@ pub fn wireless_config(base: &CpConfig, wifi: &str) -> CpConfig {
                 .map(|ap| ap.ssid.clone())
                 .unwrap_or_else(|| base.ssid.clone()),
             wifi_iface: wifi.to_string(),
-            av_address: None,
             channel: live.map_or(base.channel, |ap| ap.channel),
             transport: Transport::Wireless,
             ..base.clone()
@@ -92,7 +91,6 @@ pub fn wireless_config(base: &CpConfig, wifi: &str) -> CpConfig {
         ap_mac: livi_link_host::ap::mac(),
         ssid: livi_link_host::ap::ssid().unwrap_or_else(|| base.ssid.clone()),
         wifi_iface: phones_iface(wifi),
-        av_address: livi_link_host::link::address(),
         channel: livi_link_host::ap::status_field("channel")
             .and_then(|c| c.parse().ok())
             .map_or(base.channel, Channel::of_number),

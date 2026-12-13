@@ -52,21 +52,23 @@ fn has_media(root: &Path) -> bool {
     let mut stack = vec![(root.to_path_buf(), 0)];
     let mut seen = 0;
     while let Some((dir, depth)) = stack.pop() {
-        let Some(read) = crate::removable::read_dir(&dir) else {
+        let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
         };
-        for (name, folder) in read {
+        for entry in read.flatten() {
             seen += 1;
             if seen > BUDGET {
                 return false;
             }
-            if name.starts_with('.') {
+            if entry.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
-            let path = dir.join(&name);
-            if folder && depth < DEPTH {
-                stack.push((path, depth + 1));
-            } else if !folder && playable(&path) {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && depth < DEPTH {
+                stack.push((entry.path(), depth + 1));
+            } else if kind.is_file() && playable(&entry.path()) {
                 return true;
             }
         }
@@ -333,10 +335,10 @@ fn disc_tracks(dev: &Path) -> Option<u32> {
 
 #[cfg(target_os = "android")]
 fn mounted() -> Vec<Found> {
-    std::fs::read_dir("/storage")
-        .into_iter()
-        .flatten()
-        .flatten()
+    let Ok(read) = std::fs::read_dir("/storage") else {
+        return Vec::new();
+    };
+    read.flatten()
         .filter(|e| !matches!(e.file_name().to_str(), Some("emulated" | "self")))
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| Found {
@@ -347,18 +349,6 @@ fn mounted() -> Vec<Found> {
             stamp: None,
             settling: false,
         })
-        .chain(
-            crate::removable::roots()
-                .into_iter()
-                .map(|(path, name)| Found {
-                    kind: VolumeKind::Removable,
-                    name,
-                    path,
-                    tracks: 0,
-                    stamp: None,
-                    settling: false,
-                }),
-        )
         .collect()
 }
 

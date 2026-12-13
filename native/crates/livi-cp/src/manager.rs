@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::net::{Listener, Stream};
 use livi_core_proto::helper_events::{CallPhase as Phase, HelperEvent, HelperKind, StationEvent};
 use livi_core_proto::ids::{Ids, norm_mac, same_mac};
+use socket2::{SockRef, TcpKeepalive};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -16,7 +17,7 @@ use crate::helper_sock::Feed;
 use crate::media::Media;
 use crate::net::{host_of, norm_host};
 use crate::stack::{self, AudioProfile, ScreenCodec, StackCmd, StackCtx, StackEvent, Surface};
-use crate::vehicle_state::{Climate, Gauges, Radio, RadioCommand, StreamLevels};
+use crate::vehicle_state::{Climate, Gauges, Radio, RadioCommand};
 
 const RESTART_FIRST: Duration = Duration::from_millis(500);
 const RESTART_EVERY: Duration = Duration::from_millis(1000);
@@ -85,7 +86,6 @@ pub enum CpEvent {
     Presence {
         id: SessionId,
         wired: bool,
-        waiting: bool,
         presence: Presence,
     },
     HelperPresence(HelperPresence),
@@ -159,7 +159,6 @@ pub enum CpCmd {
     Climate(Climate),
     Notification(Option<crate::vehicle_state::Notice>),
     Gauges(Gauges),
-    StreamLevels(StreamLevels),
     Radio(Box<Radio>),
     DropSessions,
     Close { id: SessionId },
@@ -253,7 +252,7 @@ struct Manager<M: Media> {
 }
 
 pub fn start<M: Media>(
-    listener: Option<Listener>,
+    listener: Option<TcpListener>,
     ctx: Arc<StackCtx<M>>,
     events: mpsc::UnboundedSender<CpEvent>,
 ) -> CpHandle {
@@ -263,7 +262,7 @@ pub fn start<M: Media>(
 }
 
 async fn run<M: Media>(
-    listener: Option<Listener>,
+    listener: Option<TcpListener>,
     ctx: Arc<StackCtx<M>>,
     mut cmds: mpsc::UnboundedReceiver<CpCmd>,
     events: mpsc::UnboundedSender<CpEvent>,
@@ -336,16 +335,16 @@ impl<M: Media> Manager<M> {
         self.emit(CpEvent::Presence {
             id,
             wired: self.is_wired(id),
-            waiting: self.sessions.get(&id).is_some_and(|s| s.stack.is_none()),
             presence,
         });
     }
 
-    fn spawn(&mut self, sock: Stream) {
+    fn spawn(&mut self, sock: TcpStream) {
         let peer = sock.peer_addr().map(|a| host_of(&a)).unwrap_or_default();
         let local = sock.local_addr().map(|a| host_of(&a)).unwrap_or_default();
         println!("[CpManager] control connection from {peer}");
-        let _ = sock.set_tcp_keepalive(&socket2::TcpKeepalive::new().with_time(KEEPALIVE_IDLE));
+        let _ =
+            SockRef::from(&sock).set_tcp_keepalive(&TcpKeepalive::new().with_time(KEEPALIVE_IDLE));
         if let Some(udid) = self.cable_udid(&local) {
             self.came_over(&udid);
         }
@@ -1022,11 +1021,6 @@ impl<M: Media> Manager<M> {
                     s.send(StackCmd::Gauges(gauges.clone()));
                 }
             }
-            CpCmd::StreamLevels(levels) => {
-                for s in self.sessions.values() {
-                    s.send(StackCmd::StreamLevels(levels));
-                }
-            }
             CpCmd::Radio(radio) => {
                 for s in self.sessions.values() {
                     s.send(StackCmd::Radio(radio.clone()));
@@ -1086,8 +1080,8 @@ mod tests {
     use std::sync::Mutex;
 
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixListener;
     use tokio::net::unix::OwnedWriteHalf;
-    use tokio::net::{TcpStream, UnixListener};
     use tokio::sync::watch;
 
     use super::*;
@@ -1342,7 +1336,6 @@ mod tests {
             CpEvent::Presence {
                 id,
                 wired: false,
-                waiting: false,
                 presence: adopted
             }
         );
@@ -1351,7 +1344,6 @@ mod tests {
             CpEvent::Presence {
                 id,
                 wired: false,
-                waiting: false,
                 presence: device("AA:BB", "cc:dd", "", "")
             }
         );
@@ -1378,7 +1370,6 @@ mod tests {
             CpEvent::Presence {
                 id,
                 wired: false,
-                waiting: false,
                 presence: Presence::Active {
                     ip: "127.0.0.1".into()
                 }
@@ -1431,7 +1422,6 @@ mod tests {
             CpEvent::Presence {
                 id,
                 wired: false,
-                waiting: false,
                 presence: Presence::Status {
                     battery_level: Some(50.0),
                     battery_charging: Some(true),
@@ -1485,7 +1475,6 @@ mod tests {
             CpEvent::Presence {
                 id: meta,
                 wired: false,
-                waiting: true,
                 presence: Presence::Device {
                     bt_mac: "EE:FF".into(),
                     wifi_mac: String::new(),

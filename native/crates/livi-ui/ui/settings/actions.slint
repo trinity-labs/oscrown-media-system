@@ -13,15 +13,15 @@ export component RowButton inherits Rectangle {
     in property <bool> focused;
     callback clicked();
 
-    property <bool> lit: touch.has-hover || touch.pressed || root.focused;
+    property <bool> lit: root.enabled && (touch.has-hover || touch.pressed || root.focused);
     property <bool> filled: root.focused || (!root.outlined && Focus.zone != FocusZone.main);
 
     width: max(120px, label.preferred-width + 32px);
     height: 36px;
     border-radius: 4px;
-    opacity: root.enabled ? 1 : 0.45;
-    background: root.filled ? Theme.primary : (root.lit ? Theme.primary.with-alpha(0.08) : transparent);
-    border-width: root.filled ? 0 : 1px;
+    opacity: 1;
+    background: !root.enabled ? #d3d3d3 : root.filled ? Theme.primary : (root.lit ? Theme.primary.with-alpha(0.08) : transparent);
+    border-width: !root.enabled || root.filled ? 0 : 1px;
     border-color: Theme.primary.with-alpha(0.5);
     drop-shadow-blur: 16px;
     drop-shadow-color: root.filled && root.lit ? Theme.highlight.with-alpha(0.55) : transparent;
@@ -35,7 +35,7 @@ export component RowButton inherits Rectangle {
         font-size: 14px;
         font-weight: 500;
         letter-spacing: 0.4px;
-        color: root.filled ? #000000de : Theme.primary;
+        color: !root.enabled ? #555555 : root.filled ? #000000de : Theme.primary;
     }
     touch := TouchArea {
         enabled: root.enabled;

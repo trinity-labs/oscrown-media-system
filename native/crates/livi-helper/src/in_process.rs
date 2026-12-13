@@ -32,8 +32,8 @@ pub struct Host {
     pub sockets: HelperSockets,
     pub mfi: PathBuf,
     pub lockdown: PathBuf,
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub net: Option<Arc<livi_netstack::host::Host>>,
+    #[cfg(target_os = "android")]
+    pub tunnel: Arc<iap2_usbmux::Tunnel>,
     #[cfg(target_os = "android")]
     pub phones: crate::wireless::Phones,
     #[cfg(target_os = "android")]
@@ -152,13 +152,7 @@ fn serve(start: HelperStart, host: Host) -> Held {
     tokio::task::spawn_blocking(iap2_usbmux::drop_name_bound_profiles);
     let chip = chip(&start, &host);
     let own_chip = chip.is_some();
-    #[cfg(target_os = "android")]
-    let link_net = LinkNet::default();
-    let link = watch_link(
-        &host,
-        #[cfg(target_os = "android")]
-        &link_net,
-    );
+    let link = watch_link(&host);
     let bt_adapter = start.settings.bt_adapter.as_str();
     let over_dongle =
         bt_adapter == livi_link_host::link::CHOICE || bt_adapter == livi_core_proto::helper::MODULE;
@@ -284,20 +278,7 @@ fn serve(start: HelperStart, host: Host) -> Held {
     crate::link::follow_link(link.clone(), auth.clone(), own_chip, bcast.clone(), gone);
     tokio::spawn(crate::link::identify_on_link(link.clone(), auth.clone()));
     if dongle_ap {
-        tokio::spawn(crate::link::relay_stations(
-            bcast.clone(),
-            "the dongle's access point",
-            |on| livi_link_host::ap::watch_stations(on),
-        ));
-    }
-    #[cfg(target_os = "linux")]
-    if !dongle_ap {
-        let iface = crate::ap_iface(&start.settings.wifi_iface);
-        tokio::spawn(crate::link::relay_stations(
-            bcast.clone(),
-            "the access point",
-            move |on| livi_helper_stack::wifi_ap::watch_stations(&iface, on),
-        ));
+        tokio::spawn(crate::link::relay_stations(bcast.clone()));
     }
     if over_dongle && !kernel_bt {
         let arrivals = crate::dongle::start_bluetooth(
@@ -337,7 +318,7 @@ fn serve(start: HelperStart, host: Host) -> Held {
     if over_dongle && (carplay || airplay.mirror.is_some()) {
         tokio::spawn(announce_on_link(
             link.clone(),
-            link_net.clone(),
+            host.tunnel.clone(),
             cp.clone(),
             airplay.clone(),
             carplay,
@@ -458,9 +439,9 @@ fn serve(start: HelperStart, host: Host) -> Held {
             link
         },
         lockdown: host.lockdown,
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        net: host.net.clone(),
-        #[cfg(any(target_os = "linux", target_os = "android"))]
+        #[cfg(target_os = "android")]
+        tunnel: host.tunnel.clone(),
+        #[cfg(target_os = "android")]
         airplay,
     };
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -521,13 +502,8 @@ fn announce_on_ap(
             if let Some(address) =
                 livi_helper_stack::net::wlan_link_local(&iface).and_then(|a| a.parse().ok())
             {
-                *held.lock().unwrap() = crate::wired::announce(
-                    crate::wired::Wire::Iface(&iface),
-                    address,
-                    &cp,
-                    &airplay,
-                    carplay,
-                );
+                *held.lock().unwrap() =
+                    crate::wired::announce(&iface, address, &cp, &airplay, carplay);
                 return;
             }
             if !told {
@@ -544,33 +520,21 @@ fn announce_on_ap(
 }
 
 #[cfg(target_os = "android")]
-type LinkNet = Arc<std::sync::Mutex<Option<livi_link_host::usb_net::UsbNet>>>;
-
-#[cfg(target_os = "android")]
 async fn announce_on_link(
     link: Arc<LinkPresence>,
-    net: LinkNet,
+    tunnel: Arc<iap2_usbmux::Tunnel>,
     cp: livi_helper_stack::bringup::CpConfig,
     airplay: crate::wired::Airplay,
     carplay: bool,
 ) {
-    let mut held: Option<(u32, Vec<livi_mdns::responder::Responder>)> = None;
+    let mut held: Option<(String, Vec<livi_mdns::responder::Responder>)> = None;
     loop {
-        let on = link
-            .is_present()
-            .then(|| {
-                let net = net.lock().unwrap();
-                let bridge = &net.as_ref()?.bridge;
-                Some((bridge.scope, bridge.address))
-            })
-            .flatten();
-        if held.as_ref().map(|(scope, _)| *scope) != on.map(|(scope, _)| scope) {
-            held = on.map(|(scope, address)| {
-                let wire = crate::wired::Wire::Link(scope);
-                (
-                    scope,
-                    crate::wired::announce(wire, address, &cp, &airplay, carplay),
-                )
+        let ifname = link.is_present().then(|| tunnel.ifname()).flatten();
+        if held.as_ref().map(|(name, _)| name) != ifname.as_ref() {
+            held = ifname.map(|name| {
+                let responders =
+                    crate::wired::announce(&name, tunnel.address(), &cp, &airplay, carplay);
+                (name, responders)
             });
         }
         tokio::time::sleep(LINK_ANNOUNCE_CHECK).await;
@@ -578,32 +542,32 @@ async fn announce_on_link(
 }
 
 #[cfg_attr(not(target_os = "android"), allow(unused_variables))]
-fn watch_link(host: &Host, #[cfg(target_os = "android")] held: &LinkNet) -> Arc<LinkPresence> {
+fn watch_link(host: &Host) -> Arc<LinkPresence> {
     let link = LinkPresence::new();
     #[cfg(target_os = "android")]
-    let (net, attached) = (host.net.clone(), held.clone());
+    let (tunnel, held) = (host.tunnel.clone(), Arc::default());
     let presence = link.clone();
     tokio::spawn(livi_link_host::run(move |on, _serial| {
         presence.set_on_bus(on);
         #[cfg(target_os = "android")]
-        attach_net(on, &net, &attached);
+        attach_net(on, &tunnel, &held);
     }));
     link
 }
 
 #[cfg(target_os = "android")]
-fn attach_net(on: bool, net: &Option<Arc<livi_netstack::host::Host>>, held: &LinkNet) {
+fn attach_net(
+    on: bool,
+    tunnel: &Arc<iap2_usbmux::Tunnel>,
+    held: &Arc<std::sync::Mutex<Option<livi_link_host::usb_net::UsbNet>>>,
+) {
     if !on {
         held.lock().unwrap().take();
         return;
     }
-    let Some(net) = net.clone() else {
-        eprintln!("[link] no network stack for the LIVI Link");
-        return;
-    };
-    let held = held.clone();
-    tokio::task::spawn_blocking(move || match livi_link_host::usb_net::attach(&net) {
-        Ok(attached) => *held.lock().unwrap() = Some(attached),
+    let (tunnel, held) = (tunnel.clone(), held.clone());
+    tokio::task::spawn_blocking(move || match livi_link_host::usb_net::attach(tunnel) {
+        Ok(net) => *held.lock().unwrap() = Some(net),
         Err(e) => eprintln!("[link] {e}"),
     });
 }

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use livi_netstack::{Listener, Stream};
-use socket2::TcpKeepalive;
+use socket2::{SockRef, TcpKeepalive};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
 use livi_session_io::sock::bind_session_socket;
@@ -24,7 +24,7 @@ pub async fn run(
     on_session: impl Fn(&str, IpAddr) + Send + Sync + 'static,
 ) {
     let listener = loop {
-        match Listener::bind(port) {
+        match TcpListener::bind(("0.0.0.0", port)).await {
             Ok(l) => break l,
             Err(e) => {
                 eprintln!("[aa-tcp] bind {port}: {e}, retrying");
@@ -51,11 +51,10 @@ pub async fn run(
             continue;
         };
         println!("[aa-tcp] connection from {peer}, session socket {path}");
-        let ip = peer.ip().to_canonical();
-        on_session(&path, ip);
+        on_session(&path, peer.ip());
         let phone = Peer {
             label: peer.to_string(),
-            ip,
+            ip: peer.ip(),
         };
         tokio::spawn(async move {
             crate::session::run(tcp, phone, node, path, Arc::new(Notify::new())).await;
@@ -63,9 +62,10 @@ pub async fn run(
     }
 }
 
-fn tune(tcp: &Stream) -> std::io::Result<()> {
+fn tune(tcp: &TcpStream) -> std::io::Result<()> {
     tcp.set_nodelay(true)?;
-    tcp.set_tcp_keepalive(
+    let sock = SockRef::from(tcp);
+    sock.set_tcp_keepalive(
         &TcpKeepalive::new()
             .with_time(KEEPALIVE)
             .with_interval(KEEPALIVE),

@@ -11,8 +11,6 @@ use livi_link_ap::radio::{self, Radio};
 use crate::http::js;
 use crate::{BUILD, VERSION, caps};
 
-const WAITING: &str = "off, waiting for LIVI";
-
 pub(crate) fn caps_json() -> String {
     format!(
         r#"{{"flash":{{"mtd":{}}},"led":{}}}"#,
@@ -46,11 +44,6 @@ pub(crate) fn bt_json() -> String {
         "not present"
     } else if mac.is_empty() {
         "up, MAC unknown"
-    } else if !std::path::Path::new(livi_base::run::LED_DIR)
-        .join(livi_base::run::LED_BT_HOST)
-        .exists()
-    {
-        WAITING
     } else {
         "up"
     };
@@ -97,14 +90,6 @@ pub(crate) fn wifi_json() -> String {
         }
     }
     let mac = read_trim(&format!("/sys/class/net/{iface}/address"));
-    let enabled = radio::enabled(Radio::Wifi);
-    let state = if !enabled {
-        "switched off"
-    } else if livi_wifi::hostapd::on_air(iface) {
-        "up"
-    } else {
-        WAITING
-    };
     let stations = livi_wifi::stations(iface);
     let clients = stations.count;
     let (downrate, uprate) = stations.rates.unwrap_or((0, 0));
@@ -115,9 +100,8 @@ pub(crate) fn wifi_json() -> String {
         .parse::<u64>()
         .unwrap_or(0);
     format!(
-        r#"{{"enabled":{},"state":"{}","ssid":"{}","mac":"{}","band":"{}","channel":"{}","width":{},"clients":{},"downrate":{},"uprate":{},"downbytes":{},"upbytes":{}}}"#,
-        enabled,
-        js(state),
+        r#"{{"enabled":{},"ssid":"{}","mac":"{}","band":"{}","channel":"{}","width":{},"clients":{},"downrate":{},"uprate":{},"downbytes":{},"upbytes":{}}}"#,
+        radio::enabled(Radio::Wifi),
         js(&ssid),
         js(&mac),
         js(&band),

@@ -5,7 +5,7 @@
 import { Theme, Ui } from "theme.slint";
 import { Focus } from "focus.slint";
 
-export enum Page { projection, dashboard, media, camera, settings, interaction }
+export enum Page { projection, telemetry, media, camera, settings, interaction }
 
 export enum PhoneState { none, connected, streaming }
 
@@ -64,6 +64,7 @@ export component Nav inherits Rectangle {
     in property <bool> right-hand;
     in property <bool> asleep;
     callback select(Page);
+    callback home();
 
     width: Ui.xs-icons ? Ui.nav-width : max(Ui.icon-size + 16px, Ui.show-clock ? clock-text.preferred-width : 0) + 2 * Ui.nav-pad + 1px;
     background: Theme.background;
@@ -93,6 +94,25 @@ export component Nav inherits Rectangle {
             clicked => { root.select(tab.page); }
         }
         if root.tabs.length == 0: Rectangle { vertical-stretch: 1; }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: Ui.icon-size;
+            preferred-height: Ui.icon-size + (Ui.xs-icons ? 10px : 20px);
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 12px;
+                height: Ui.icon-size;
+                source: @image-url("icons/mini-home.svg");
+                image-fit: contain;
+                colorize: home-touch.has-hover ? Theme.primary : Theme.text-secondary;
+                opacity: home-touch.has-hover ? 1 : 0.7;
+            }
+            home-touch := TouchArea {
+                enabled: !root.asleep;
+                clicked => { root.home(); }
+            }
+        }
     }
 
     Rectangle {

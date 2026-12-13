@@ -90,10 +90,6 @@ fn settings_targets(s: &SettingsState) -> Vec<Target> {
                         }
                         out.extend((0..r.tools.row_count()).map(|j| Target::Tool(i, j)))
                     }
-                    RowKind::Pick => {
-                        out.push(Target::Row(i, RowKind::Pick));
-                        out.extend((0..r.tools.row_count()).map(|j| Target::Tool(i, j)))
-                    }
                     kind => out.push(Target::Row(i, kind)),
                 }
             }
@@ -496,13 +492,13 @@ fn context(ui: &AppWindow, repeat: bool) -> Context {
         editing: f.get_editing(),
         projection: page == Page::Projection,
         streaming: ui.get_phone() == PhoneState::Streaming,
-        dashboard: page == Page::Dashboard,
+        telemetry: page == Page::Telemetry,
         settings_depth: if page == Page::Settings {
             crate::settings_ui::depth()
         } else {
             0
         },
-        first: if page == Page::Dashboard {
+        first: if page == Page::Telemetry {
             ui.global::<DashState>().get_page_index() <= 0
         } else {
             f.get_main_index() <= 0
@@ -520,6 +516,10 @@ pub fn key(
     down: bool,
     repeat: bool,
 ) -> bool {
+    // Wake the OSC logo screen without activating the underlying page.
+    if down && !repeat && ui.invoke_wake_osc() {
+        return true;
+    }
     ui.invoke_wake_nav();
     if crate::settings_ui::capturing() {
         if down && !repeat {
@@ -564,6 +564,9 @@ pub fn key(
 }
 
 pub fn from_core(ui: &AppWindow, client: &Client, name: &str) {
+    if ui.invoke_wake_osc() {
+        return;
+    }
     let config = client.mirror().json["config"].clone();
     let Some(code) = code_for(name, &config) else {
         return;

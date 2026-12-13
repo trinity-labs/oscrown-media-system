@@ -139,7 +139,6 @@ macro_rules! sections {
             files "files",
             fm "fm",
             front "front",
-            gnss "gnss",
             interaction "interaction",
             library "library",
             line "line",
@@ -147,8 +146,8 @@ macro_rules! sections {
             navigation "navigation",
             now_playing "nowPlaying",
             sessions "sessions",
-            signals "signals",
             system "system",
+            telemetry "telemetry",
             update "update",
             video_playback "videoPlayback"
         )
@@ -188,7 +187,6 @@ mod tests {
     use livi_core_proto::frame::Decoder;
     use livi_core_proto::patch::PatchOp;
     use livi_core_proto::state::{Front, PerScreen};
-    use livi_core_proto::vss::paths as p;
     use serde_json::json;
 
     use super::*;
@@ -206,8 +204,7 @@ mod tests {
             now_playing: Default::default(),
             audio: None,
             video_playback: None,
-            signals: Default::default(),
-            gnss: Default::default(),
+            telemetry: Default::default(),
             navigation: Default::default(),
             system: Default::default(),
             devices: Default::default(),
@@ -285,7 +282,7 @@ mod tests {
         let hub = hub();
         let (_, mut patches) = hub.welcome();
         hub.update(|s| {
-            s.signals.insert(p::Speed.into(), json!(50));
+            s.telemetry.insert("speed".into(), json!(50));
             s.dab.active = true;
         });
         let FromCore::Patch { rev, ops } = decode(&patches.try_recv().unwrap()) else {
@@ -300,7 +297,7 @@ mod tests {
                     value: json!(true)
                 },
                 PatchOp::Set {
-                    path: vec!["signals".into(), p::Speed.into()],
+                    path: vec!["telemetry".into(), "speed".into()],
                     value: json!(50)
                 },
             ]

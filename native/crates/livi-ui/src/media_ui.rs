@@ -1064,3 +1064,16 @@ fn enter_files(ui: &AppWindow, client: &Client) {
         browse(ui, client);
     }
 }
+
+/// Native OSC applications reuse the existing local media browser and playback engine.
+pub fn osc_library(ui: &AppWindow, client: &Client, folder: &str) {
+    open_path(ui, "/media/local");
+    let path = if folder.is_empty() {
+        String::new()
+    } else {
+        std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            .join(folder).to_string_lossy().into_owned()
+    };
+    ui.global::<DabState>().set_files_browsing(true);
+    client.act(Action::FilesOpen { path });
+}

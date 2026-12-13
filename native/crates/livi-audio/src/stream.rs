@@ -498,8 +498,8 @@ mod wire {
 
 pub mod receiver {
     use super::AudioStream;
-    use livi_netstack::SyncDatagram;
-    use std::net::SocketAddr;
+    use socket2::{Domain, Protocol, Socket, Type};
+    use std::net::{IpAddr, SocketAddr, UdpSocket};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
@@ -524,17 +524,17 @@ pub mod receiver {
 
     struct Shared {
         stream: AudioStream,
-        phone: Option<SocketAddr>,
+        phone: Option<IpAddr>,
     }
 
-    fn ask(shared: &mut Shared, socket: &SyncDatagram, port: u16) {
+    fn ask(shared: &mut Shared, socket: &UdpSocket, port: u16) {
         let runs = shared.stream.resend_requests(Instant::now());
-        let Some(mut to) = shared.phone.filter(|_| port != 0) else {
+        let Some(phone) = shared.phone.filter(|_| port != 0) else {
             return;
         };
-        to.set_port(port);
+        let to = SocketAddr::new(phone, port);
         for (first, count) in runs {
-            let _ = socket.send_to(&resend_request(first, count), &to);
+            let _ = socket.send_to(&resend_request(first, count), to);
         }
     }
 
@@ -543,8 +543,11 @@ pub mod receiver {
         threads: Vec<JoinHandle<()>>,
     }
 
-    fn bind_any_port() -> std::io::Result<SyncDatagram> {
-        let sock = SyncDatagram::bind_any(0)?;
+    fn bind_any_port() -> std::io::Result<UdpSocket> {
+        let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
+        socket.set_only_v6(false)?;
+        socket.bind(&"[::]:0".parse::<std::net::SocketAddr>().unwrap().into())?;
+        let sock: UdpSocket = socket.into();
         sock.set_read_timeout(Some(POLL))?;
         Ok(sock)
     }
@@ -554,10 +557,9 @@ pub mod receiver {
             let data = bind_any_port()?;
             let control = bind_any_port()?;
             control.set_read_timeout(Some(RESEND_TICK))?;
-            let data_port = data.port();
-            let control_port = control.port();
-            let control = Arc::new(control);
-            let requests = control.clone();
+            let data_port = data.local_addr()?.port();
+            let control_port = control.local_addr()?.port();
+            let requests = control.try_clone()?;
 
             let stop = Arc::new(AtomicBool::new(false));
             let shared = Arc::new(Mutex::new(Shared {
@@ -579,7 +581,7 @@ pub mod receiver {
                                 continue;
                             };
                             if let Ok(mut s) = data_shared.lock() {
-                                s.phone = Some(from);
+                                s.phone = Some(from.ip());
                                 s.stream.push(&buf[..n]);
                                 ask(&mut s, &requests, resend_port);
                             }
@@ -594,7 +596,7 @@ pub mod receiver {
                     .spawn(move || {
                         let mut buf = [0u8; DATAGRAM];
                         while !control_stop.load(Ordering::Relaxed) {
-                            let got = control.recv_from(&mut buf).ok().map(|(n, _)| n);
+                            let got = control.recv(&mut buf).ok();
                             let Ok(mut s) = shared.lock() else {
                                 continue;
                             };

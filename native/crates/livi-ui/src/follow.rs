@@ -220,7 +220,11 @@ impl Follow {
                 out.push(Update::MainMask(next));
             }
         }
-        if hit("signals") || hit("config") || hit("cluster") || hit("navigation") || hit("sessions")
+        if hit("telemetry")
+            || hit("config")
+            || hit("cluster")
+            || hit("navigation")
+            || hit("sessions")
         {
             let dark = self.look.as_ref().is_none_or(|l| l.dark);
             out.push(Update::Dash(Box::new(self.dash.read(

@@ -191,12 +191,6 @@ pub fn schema() -> Node {
                 "carPlayClusterSpeedLimit",
             )
             .icon("speedLimit"),
-            Node::text(
-                Label::new("settings.kuksaUri", "KUKSA Databroker"),
-                "kuksaUri",
-            )
-            .icon("kuksa")
-            .page(Label::new("settings.kuksaUri", "KUKSA Databroker")),
             Node::custom(
                 Label::new("settings.carData", "Car Data"),
                 "carType",

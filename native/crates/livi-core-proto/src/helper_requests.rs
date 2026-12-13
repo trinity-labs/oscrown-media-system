@@ -21,7 +21,6 @@ pub enum CpRequest {
     Seek { ms: u32, bt_mac: Option<String> },
     DropIap2,
     StartWired(String),
-    StartWireless(String),
     ResetWired(String),
 }
 
@@ -71,7 +70,6 @@ impl fmt::Display for CpRequest {
             },
             Self::DropIap2 => f.write_str("drop-iap2"),
             Self::StartWired(udid) => write!(f, "start-wired {udid}"),
-            Self::StartWireless(mac) => write!(f, "start-wireless {mac}"),
             Self::ResetWired(udid) => write!(f, "reset-wired {udid}"),
         }
     }
@@ -138,7 +136,6 @@ impl CpRequest {
             }
             "drop-iap2" => Self::DropIap2,
             "start-wired" => Self::StartWired(arg.to_string()),
-            "start-wireless" => Self::StartWireless(arg.to_string()),
             "reset-wired" => Self::ResetWired(arg.to_string()),
             other => return Err(unknown(other)),
         })
@@ -228,7 +225,6 @@ mod tests {
         });
         cp(CpRequest::DropIap2);
         cp(CpRequest::StartWired("00008120".into()));
-        cp(CpRequest::StartWireless("AA:BB".into()));
         cp(CpRequest::ResetWired("00008120".into()));
 
         aa(AaRequest::Subscribe);

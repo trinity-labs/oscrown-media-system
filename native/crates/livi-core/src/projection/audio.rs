@@ -48,12 +48,15 @@ impl Projection {
     }
 
     pub(super) fn stream_volumes_to_phone(&self) {
-        self.cp.send(CpCmd::StreamLevels(StreamLevels {
-            music: self.levels.music,
-            nav: self.levels.nav,
-            call: self.levels.call,
-            voice: self.levels.voice,
-        }));
+        let levels = serde_json::json!({
+            "audioVolume": self.levels.music,
+            "navVolume": self.levels.nav,
+            "callVolume": self.levels.call,
+            "voiceAssistantVolume": self.levels.voice,
+        });
+        if let serde_json::Value::Object(levels) = levels {
+            self.cp.send(CpCmd::Gauges(levels));
+        }
     }
 
     pub(super) fn on_duck(&mut self, link: Link, level: f64, duration_ms: u32) {

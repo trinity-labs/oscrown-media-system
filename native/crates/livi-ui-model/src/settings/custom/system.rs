@@ -19,21 +19,21 @@ pub fn about(t: &Strings, f: &Facts) -> Vec<Row> {
             s.to_string()
         }
     };
-    let build = if f.run.is_empty() {
-        or_dash(&f.sha)
-    } else {
-        format!("#{} - {}", f.run, or_dash(&f.sha))
-    };
     vec![
-        info(t.t("settings.name", "Name"), None, or_dash(&f.name)),
-        info(t.t("settings.url", "URL"), None, or_dash(&f.homepage)),
+        info(t.t("settings.name", "Name"), None, "OSCrown Media System by TRINITY".to_string()),
+        info(t.t("settings.url", "URL"), None, "https://oscrown.fr".to_string()),
         info(
-            t.t("settings.sourceCode", "Source code"),
+            "LIVI source code".to_string(),
             None,
             or_dash(&f.source),
         ),
         info(
             t.t("settings.copyright", "Copyright"),
+            None,
+            "© 2026 Tony BONNIN | OSCrown".to_string(),
+        ),
+        info(
+            "LIVI Copyright".to_string(),
             None,
             or_dash(&f.copyright),
         ),
@@ -45,13 +45,10 @@ pub fn about(t: &Strings, f: &Facts) -> Vec<Row> {
         info(
             t.t("settings.warranty", "Warranty"),
             None,
-            t.t(
-                "settings.noWarranty",
-                "None, to the extent permitted by law",
-            ),
+            "Limited Warranty".to_string(),
         ),
-        mono(t.t("settings.version", "Version"), or_dash(&f.version)),
-        mono(t.t("settings.build", "Build"), build),
+        mono(t.t("settings.version", "Version"), include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../OSC_VERSION")).trim().to_string()),
+        mono(t.t("settings.build", "Build"), "Prototype".to_string()),
     ]
 }
 
@@ -339,7 +336,7 @@ mod tests {
     fn about_shows_the_legal_notices() {
         let rows = about(&Strings::new("en"), &facts());
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-        for label in ["Source code", "Copyright", "License", "Warranty"] {
+        for label in ["LIVI source code", "Copyright", "License", "Warranty"] {
             assert!(labels.contains(&label), "{label} missing");
         }
     }

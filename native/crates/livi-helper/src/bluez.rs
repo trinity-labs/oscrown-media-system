@@ -48,7 +48,6 @@ pub fn session_cp(cp: &CpConfig, dongle_ap: bool) -> CpConfig {
     }
     CpConfig {
         ap_mac: livi_link_host::ap::mac().or_else(|| cp.ap_mac.clone()),
-        av_address: livi_link_host::link::address(),
         ..cp.clone()
     }
 }
@@ -120,10 +119,6 @@ pub async fn serve(b: Bluetooth, mut stop: watch::Receiver<bool>) -> Result<(), 
         bt_mac,
     }));
 
-    tokio::spawn(livi_helper_stack::lost_bond::watch(
-        conn.clone(),
-        adapter.clone(),
-    ));
     tokio::spawn(reconnect::run(
         reconnect::Bluez {
             conn: conn.clone(),

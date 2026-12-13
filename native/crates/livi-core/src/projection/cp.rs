@@ -41,9 +41,8 @@ impl Projection {
             CpEvent::Presence {
                 id,
                 wired,
-                waiting,
                 presence,
-            } => self.presence(id, wired, waiting, presence),
+            } => self.presence(id, wired, presence),
             CpEvent::Disconnected { id } => self.close_by_link(Link::Cp(id)),
             CpEvent::AudioActive {
                 id,
@@ -81,9 +80,6 @@ impl Projection {
                     ..Default::default()
                 };
                 self.devices.registry.note_wifi(&ids, connected);
-                if connected {
-                    self.joined(&ids);
-                }
                 self.publish();
             }
             CpEvent::HelperPresence(HelperPresence::Device { ids, name }) => {
@@ -144,23 +140,25 @@ impl Projection {
             }
             CpEvent::Metadata { id, event } => self.metadata(Link::Cp(id), event),
             CpEvent::Spawned { .. } => {
-                self.cp_signals.hydrate(&self.signals_seen, &self.cp);
+                self.cp_telemetry.hydrate(&self.telemetry_seen, &self.cp);
                 self.stream_volumes_to_phone();
             }
-            CpEvent::Climate { climate, .. } => {
-                self.cp_signals.phone_shows(&climate);
-                let _ = self.publish.send(serde_json::Value::Object(climate));
+            CpEvent::Climate { mut climate, .. } => {
+                climate.insert(SOURCE.into(), FROM_CARPLAY.into());
+                let _ = self.telemetry.send(serde_json::json!({ CLIMATE: climate }));
             }
             CpEvent::NotificationClosed { .. } => {
                 let _ = self
-                    .publish
-                    .send(serde_json::json!({
-                        livi_core_proto::vss::paths::Cabin::Infotainment::HMI::Notification::IsOpen: false
-                    }));
+                    .telemetry
+                    .send(serde_json::json!({ NOTIFICATION: { "open": false } }));
             }
             CpEvent::Volume { name, level, .. } => {
-                let name = if name == "volume" { "huVolume" } else { name };
-                let _ = self.settings.send(serde_json::json!({ name: level }));
+                let to = if name == "volume" {
+                    &self.telemetry
+                } else {
+                    &self.settings
+                };
+                let _ = to.send(serde_json::json!({ name: level }));
             }
             CpEvent::Cluster { id, choice } => {
                 if self.is_active(Link::Cp(id)) && self.follow_phone(choice) {
@@ -193,13 +191,7 @@ impl Projection {
         }
     }
 
-    pub(super) fn presence(
-        &mut self,
-        id: SessionId,
-        wired: bool,
-        waiting: bool,
-        presence: Presence,
-    ) {
+    pub(super) fn presence(&mut self, id: SessionId, wired: bool, presence: Presence) {
         match presence {
             Presence::Device {
                 bt_mac,
@@ -230,10 +222,6 @@ impl Projection {
                     wired,
                 };
                 self.devices.registry.note_device(&seen);
-                if waiting {
-                    self.wait_for(Link::Cp(id), transport(wired), &ids);
-                    return;
-                }
                 if let Some(i) = self.by_identity(&ids)
                     && self.sessions[i].link != Link::Cp(id)
                 {
@@ -243,7 +231,6 @@ impl Projection {
                     self.changed();
                 }
                 let index = self.upsert(Link::Cp(id), transport(wired), &ids);
-                self.arrived(Link::Cp(id), &ids);
                 self.note_controller(id);
                 self.auto_activate(index);
             }
@@ -261,7 +248,6 @@ impl Projection {
                 let Some(ids) = self
                     .sessions
                     .iter()
-                    .chain(&self.waiting)
                     .find(|s| s.link == Link::Cp(id))
                     .map(|s| s.device.clone())
                 else {
@@ -279,22 +265,8 @@ impl Projection {
         }
     }
 
-    fn joined(&self, ids: &Ids) {
-        if let Some(phone) = self.devices.registry.by_ids(ids)
-            && let Some(mac) = phone.bt_mac()
-            && self.session_of(&phone.ids()).is_none()
-        {
-            self.devices.start_wireless(mac.to_string());
-        }
-    }
-
     pub(super) fn metadata(&mut self, link: Link, event: HelperKind) {
-        let Some(entry) = self
-            .sessions
-            .iter_mut()
-            .chain(&mut self.waiting)
-            .find(|s| s.link == link)
-        else {
+        let Some(entry) = self.by_link(link) else {
             return;
         };
         match event {

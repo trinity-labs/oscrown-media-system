@@ -79,7 +79,6 @@ pub enum OptionSource {
     WifiChannels,
     WifiCountries,
     WifiInterfaces,
-    WifiClientInterfaces,
     BtAdapters,
     DabGains,
     Cameras,
@@ -136,10 +135,6 @@ pub enum CustomPage {
     SoftwareUpdate,
     Touch(Screen),
     WifiLinkInfo,
-    WifiApPeers,
-    WifiClientInfo,
-    WifiNetworks,
-    Ethernet,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -5,18 +5,10 @@
 mod error;
 pub use error::Error;
 
-#[cfg(not(target_os = "ios"))]
 mod carkit;
-#[cfg(not(target_os = "ios"))]
-mod lockdown;
-#[cfg(not(target_os = "ios"))]
-mod pair_record;
-#[cfg(not(target_os = "ios"))]
-pub use carkit::open_carkit;
-#[cfg(not(target_os = "ios"))]
-pub use lockdown::Socket;
+pub use carkit::{CarkitChannel, LOCKDOWN_SERVICE, open_carkit, pair_record_path};
 
-#[cfg(all(unix, not(target_os = "ios")))]
+#[cfg(unix)]
 pub mod usbmuxd;
 
 #[cfg(target_os = "macos")]

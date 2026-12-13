@@ -368,21 +368,13 @@ impl<M: Media> Conn<M> {
                 };
                 let answers = state.set_climate(&climate);
                 self.to_vehicle_streams(answers);
-                self.climate_reported = self.vehicle_state.as_ref().and_then(VehicleState::climate);
+                self.report_climate();
             }
             StackCmd::Gauges(gauges) => {
                 let Some(state) = &mut self.vehicle_state else {
                     return;
                 };
                 let answers = state.set_gauges(&gauges);
-                self.volume_reported = Some(state.volumes());
-                self.to_vehicle_streams(answers);
-            }
-            StackCmd::StreamLevels(levels) => {
-                let Some(state) = &mut self.vehicle_state else {
-                    return;
-                };
-                let answers = state.set_stream_levels(levels);
                 self.volume_reported = Some(state.volumes());
                 self.to_vehicle_streams(answers);
             }

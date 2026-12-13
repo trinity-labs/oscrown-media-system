@@ -246,7 +246,7 @@ async fn device_call(
 }
 
 #[cfg(feature = "bluez")]
-pub(crate) async fn remove_device(bus: &Bus, adapter: &str, mac: &str) -> Result<(), BtError> {
+async fn remove_device(bus: &Bus, adapter: &str, mac: &str) -> Result<(), BtError> {
     if mac.is_empty() {
         return Err(BtError::NoMac("remove"));
     }

@@ -3,15 +3,14 @@
 // Additional terms: see NOTICE
 
 use std::io::{Read, Write};
-
-use livi_netstack::SyncStream;
+use std::net::TcpStream;
 
 use crate::server::{OP_GET_CERT, OP_PROTOCOL_MAJOR, OP_SIGN, STATUS_OK};
 use crate::*;
 
 pub struct NcmCoprocessor {
     addr: String,
-    stream: Option<SyncStream>,
+    stream: Option<TcpStream>,
     protocol_major: Option<u8>,
 }
 
@@ -24,7 +23,7 @@ impl NcmCoprocessor {
         }
     }
 
-    fn ensure(&mut self) -> Result<&mut SyncStream, MfiError> {
+    fn ensure(&mut self) -> Result<&mut TcpStream, MfiError> {
         if self.stream.is_none() {
             let stream = livi_net::connect(self.addr.as_str(), IO_TIMEOUT)
                 .map_err(|e| MfiError::Io(format!("connect {}: {e}", self.addr)))?;

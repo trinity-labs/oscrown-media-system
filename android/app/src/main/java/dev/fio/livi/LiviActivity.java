@@ -50,14 +50,11 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 import org.freedesktop.gstreamer.GStreamer;
 
 public class LiviActivity extends NativeActivity {
     private static final float MM_PER_INCH = 25.4f;
     private static final int PERMISSIONS_REQUEST = 2;
-    private static final long CONSENT_WAIT_MS = 120_000;
-    private static final long CONSENT_POLL_MS = 500;
     private static final int PICK_REQUEST = 3;
     private static final String INSTALLED = "dev.fio.livi.INSTALLED";
 
@@ -78,7 +75,7 @@ public class LiviActivity extends NativeActivity {
 
     static native void media(int control);
 
-    static native void publish(String json);
+    static native void telemetry(String json);
 
     private static native void surface(int plane, Surface surface);
 
@@ -349,9 +346,8 @@ public class LiviActivity extends NativeActivity {
         runOnUiThread(() -> {
             if (restart) {
                 startActivity(Intent.makeRestartActivityTask(getComponentName()));
-            } else {
-                finishAndRemoveTask();
             }
+            finishAndRemoveTask();
             Runtime.getRuntime().exit(0);
         });
     }
@@ -431,9 +427,6 @@ public class LiviActivity extends NativeActivity {
             Uri uri = data.getData();
             new Thread(() -> copy(uri)).start();
         }
-        if (request == LiviStorage.TREE_REQUEST && result == RESULT_OK && data != null) {
-            LiviStorage.granted(this, data);
-        }
     }
 
     private void copy(Uri uri) {
@@ -451,15 +444,8 @@ public class LiviActivity extends NativeActivity {
         picked(picked.getPath());
     }
 
-    static boolean awaited(BooleanSupplier done) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + CONSENT_WAIT_MS;
-        while (!done.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                return false;
-            }
-            Thread.sleep(CONSENT_POLL_MS);
-        }
-        return true;
+    private int tun(String addresses, int mtu) {
+        return LiviVpn.open(this, addresses, mtu);
     }
 
     private boolean bluetooth(String name, boolean carplay, boolean androidAuto) {
@@ -472,18 +458,6 @@ public class LiviActivity extends NativeActivity {
 
     private String pagePhone(String peer, String uuid) {
         return LiviBluetooth.page(peer, uuid);
-    }
-
-    private String[] removable() {
-        return LiviStorage.roots(this);
-    }
-
-    private String[] removableList(String root, String path) {
-        return LiviStorage.list(this, root, path);
-    }
-
-    private int removableOpen(String root, String path) {
-        return LiviStorage.open(this, root, path);
     }
 
     private String[] hotspot(String name, String passphrase, int frequency) {

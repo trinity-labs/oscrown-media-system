@@ -13,11 +13,11 @@ use livi_core_proto::helper::HelperSockets;
 use livi_core_proto::message::MediaControl;
 use livi_core_proto::state::{Front, PerScreen, Protocol, Screen, State};
 use livi_cp::helper_sock::HelperSock;
-use livi_cp::net::Listener;
 use livi_cp::pairings::Pairings;
 use livi_cp::stack::StackCtx;
 use livi_output_proto::{PLANE_AIRPLAY, PLANE_CLUSTER_RECV, PLANE_MAIN};
 use livi_session_io::line::Feed;
+use tokio::net::TcpListener;
 use tokio::process::Child;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
@@ -106,13 +106,6 @@ fn host_launch(res: &Resources, user_data: &Path, ui: Option<&Ui>) -> Option<Lau
         OutputBackend::InProcess(host) => return Some(Launch::InProcess(host)),
     };
     let mut env = res.gstreamer.as_deref().map(gst_env).unwrap_or_default();
-    #[cfg(target_os = "linux")]
-    if let Some(path) = livi_netstack::client::path() {
-        env.push((
-            livi_netstack::client::ENV.into(),
-            path.to_string_lossy().into_owned(),
-        ));
-    }
     if cfg!(target_os = "linux") {
         if let Ok(preload) = std::env::var("LIVI_GST_PRELOAD") {
             env.push(("LD_PRELOAD".into(), preload));
@@ -143,7 +136,7 @@ impl Services {
         hub: Arc<Hub>,
         quit: Arc<Notify>,
         mut asks: UiAsks,
-        publish: mpsc::UnboundedSender<serde_json::Value>,
+        telemetry: mpsc::UnboundedSender<serde_json::Value>,
         settings: mpsc::UnboundedSender<serde_json::Value>,
         resume_radio: Option<crate::radio::Band>,
         resume_media: Option<livi_core_proto::state::NowPlaying>,
@@ -156,10 +149,6 @@ impl Services {
             &identity.pairing_id,
             || crate::system::hwaddr::accessory_id(&cfg.wifi_interface),
         );
-        #[cfg(target_os = "linux")]
-        if matches!(res.helper, Some(Helper::Process(_))) {
-            livi_netstack::client::at(paths.helper.netstack.clone());
-        }
         let airplay = carplay_listener();
         let airplay_port = airplay
             .as_ref()
@@ -183,8 +172,9 @@ impl Services {
         let mirror_features = receiver
             .as_ref()
             .map(crate::projection::airplay::Receiver::features);
-        let codecs = probe_codecs(host_launch(&res, user_data, None), mirror_features.clone());
-        let mut probed = codecs.clone();
+        if let (Some(f), Some(codecs)) = (&mirror_features, livi_media::output::board_codecs()) {
+            crate::projection::airplay::offer_hevc(f, android_auto::codecs(&codecs).hevc);
+        }
         let announced = mirror_features.clone();
         let helper_restart = Arc::new(Notify::new());
         let applied = hub.applied();
@@ -197,9 +187,6 @@ impl Services {
             };
             HelperSupervisor::start(Spec {
                 helper,
-                ready: Some(Box::pin(async move {
-                    let _ = probed.wait_for(Option::is_some).await;
-                })),
                 start: Box::new(move || {
                     let cfg = applied.borrow().clone();
                     let start =
@@ -383,10 +370,11 @@ impl Services {
             accessory,
             user_data: user_data.to_path_buf(),
             sockets: paths.helper.clone(),
-            codecs,
+            probe: host_launch(&res, user_data, None),
+            mirror_features,
             debug: helper::debug(&cfg),
             helper_restart,
-            publish,
+            telemetry,
             settings,
             video: video.clone(),
         };
@@ -438,28 +426,7 @@ impl Services {
     }
 }
 
-fn probe_codecs(
-    launch: Option<Launch>,
-    mirror: Option<Arc<AtomicU64>>,
-) -> watch::Receiver<Option<Option<livi_output_proto::Probe>>> {
-    let (tx, rx) = watch::channel(None);
-    tokio::spawn(async move {
-        let codecs = match &launch {
-            Some(launch) => livi_media::output::probe_codecs(launch).await,
-            None => livi_media::output::board_codecs(),
-        };
-        if let Some(codecs) = codecs {
-            println!("[core] output codecs {codecs}");
-            if let Some(f) = &mirror {
-                crate::projection::airplay::offer_hevc(f, android_auto::codecs(&codecs).hevc);
-            }
-        }
-        let _ = tx.send(Some(codecs));
-    });
-    rx
-}
-
-fn carplay_listener() -> Option<Listener> {
+fn carplay_listener() -> Option<TcpListener> {
     match livi_cp::net::tcp_listener() {
         Ok(listener) => {
             let port = livi_cp::net::local_port(listener.local_addr());
@@ -477,15 +444,16 @@ struct CarPlay {
     airplay_events: mpsc::UnboundedReceiver<crate::projection::ApEvent>,
     video: Arc<VideoPlane>,
     airplay_audio: Arc<crate::projection::airplay::ApAudio>,
-    listener: Option<Listener>,
+    listener: Option<TcpListener>,
     identity: livi_cp::identity::Identity,
     accessory: String,
     user_data: PathBuf,
     sockets: HelperSockets,
-    codecs: watch::Receiver<Option<Option<livi_output_proto::Probe>>>,
+    probe: Option<Launch>,
+    mirror_features: Option<Arc<AtomicU64>>,
     debug: bool,
     helper_restart: Arc<Notify>,
-    publish: mpsc::UnboundedSender<serde_json::Value>,
+    telemetry: mpsc::UnboundedSender<serde_json::Value>,
     settings: mpsc::UnboundedSender<serde_json::Value>,
 }
 
@@ -508,17 +476,22 @@ impl CarPlay {
         );
         source.follow();
         let probing = source.clone();
-        let mut codecs = self.codecs;
-        tokio::spawn(async move {
-            let Ok(Some(codecs)) = codecs.wait_for(Option::is_some).await.map(|c| c.flatten())
-            else {
-                return;
-            };
-            let offered = android_auto::codecs(&codecs);
-            probing.set_codecs(offered);
-            probing.set_url_video(codecs.url);
-            let _ = tokio::task::spawn_blocking(move || probing.refresh()).await;
-        });
+        if let Some(probe) = self.probe {
+            let mirror_features = self.mirror_features;
+            tokio::spawn(async move {
+                let Some(codecs) = livi_media::output::probe_codecs(&probe).await else {
+                    return;
+                };
+                println!("[core] output codecs {codecs}");
+                let offered = android_auto::codecs(&codecs);
+                if let Some(f) = &mirror_features {
+                    crate::projection::airplay::offer_hevc(f, offered.hevc);
+                }
+                probing.set_codecs(offered);
+                probing.set_url_video(codecs.url);
+                let _ = tokio::task::spawn_blocking(move || probing.refresh()).await;
+            });
+        }
         let refreshing = source.clone();
         let ctx = Arc::new(StackCtx {
             identity: self.identity,
@@ -573,7 +546,7 @@ impl CarPlay {
             aa_crop: aa_media.crop(),
             phone_io,
             phone_back,
-            publish: self.publish,
+            telemetry: self.telemetry,
             settings: self.settings,
             themes: self.user_data.join("themes"),
             mfi_chip: self.sockets.mfi_chip.clone(),

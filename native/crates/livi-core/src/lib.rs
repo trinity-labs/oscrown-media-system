@@ -36,7 +36,6 @@ mod pairing;
 mod projection;
 mod queue;
 mod radio;
-pub mod removable;
 pub mod resources;
 mod server;
 mod services;
@@ -70,8 +69,8 @@ pub use system::hwaddr::set_bt_mac;
 pub use system::power;
 pub use update::{Install, Installer};
 #[cfg(in_process)]
-pub use vehicle::api::publish_from_host;
-pub use vehicle::api_cli;
+pub use vehicle::telemetry::telemetry_from_host;
+pub use vehicle::telemetry_cli;
 
 pub enum Exit {
     Quit,
@@ -142,8 +141,7 @@ pub async fn run(
         now_playing: Default::default(),
         audio: None,
         video_playback: None,
-        signals: Default::default(),
-        gnss: Default::default(),
+        telemetry: Default::default(),
         navigation: Default::default(),
         system: livi_core_proto::state::System {
             start_page: start,
@@ -183,30 +181,12 @@ pub async fn run(
     tokio::spawn(core.clone().save_on_apply());
     tokio::spawn(system::wifi_options::follow(core.clone()));
     let (inside, inside_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (outside, outside_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (phone, phone_rx) = tokio::sync::mpsc::unbounded_channel();
-    tokio::spawn(vehicle::api::run(
-        core.clone(),
-        vehicle::api::Sources {
-            inside: inside_rx,
-            outside: outside_rx,
-            phone: phone_rx,
-        },
-        saved,
-        user_data.join("api"),
-    ));
+    tokio::spawn(vehicle::telemetry::run(core.clone(), inside_rx, saved));
     tokio::spawn(gnss::run(core.clone(), inside.clone()));
     #[cfg(in_process)]
-    tokio::spawn(vehicle::api::forward_host(inside.clone()));
+    tokio::spawn(vehicle::telemetry::forward_host(inside.clone()));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    tokio::spawn(vehicle::car_bridge::run(core.clone(), outside.clone()));
-    #[cfg(feature = "kuksa")]
-    tokio::spawn(vehicle::kuksa::run(
-        core.clone(),
-        user_data.join("kuksa"),
-        outside.clone(),
-    ));
-    drop(outside);
+    tokio::spawn(vehicle::car_bridge::run(core.clone(), inside.clone()));
     #[cfg(any(
         target_os = "linux",
         target_os = "macos",
@@ -257,15 +237,6 @@ pub async fn run(
         if cfg!(target_os = "linux") && system::wifi_ap::wanted(&core.hub.config()) {
             core.ap_ready().send_replace(false);
         }
-        if cfg!(target_os = "linux") {
-            let (asks, heard) = tokio::sync::mpsc::unbounded_channel();
-            let _ = core.wifi_asks.set(asks);
-            tokio::spawn(system::wifi_client::serve(
-                core.clone(),
-                privileged.clone(),
-                heard,
-            ));
-        }
         tokio::spawn(system::wifi_ap::follow(core.clone(), privileged));
     }
     audio::host_output::prepare(&core.hub).await;
@@ -285,7 +256,7 @@ pub async fn run(
         core.hub.clone(),
         quit.clone(),
         asks,
-        phone,
+        inside,
         settings,
         resume_radio,
         resume_media,

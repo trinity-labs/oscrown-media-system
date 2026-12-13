@@ -66,12 +66,7 @@ pub struct Core {
     pub quit_asked: AtomicBool,
     pub ui_path: watch::Sender<String>,
     pub open_page: broadcast::Sender<String>,
-    #[cfg(feature = "kuksa")]
-    pub to_car: broadcast::Sender<livi_kuksa::Wish>,
     pub relaunch: std::sync::Mutex<Option<PathBuf>>,
-    pub wifi_asks: std::sync::OnceLock<
-        tokio::sync::mpsc::UnboundedSender<crate::system::wifi_client::WifiAsk>,
-    >,
     asks: UiSenders,
     uid: u32,
     mfi_dir: PathBuf,
@@ -99,11 +94,8 @@ impl Core {
             restart: AtomicBool::new(false),
             quit_asked: AtomicBool::new(false),
             relaunch: std::sync::Mutex::new(None),
-            wifi_asks: std::sync::OnceLock::new(),
             ui_path: watch::channel(String::new()).0,
             open_page: broadcast::channel(8).0,
-            #[cfg(feature = "kuksa")]
-            to_car: broadcast::channel(64).0,
             asks,
             uid,
             mfi_dir: PathBuf::new(),
@@ -203,13 +195,6 @@ impl Core {
         if !routed {
             let _ = self.asks.commands.send(UiCommand::Media(control));
         }
-    }
-
-    fn ask_wifi(&self, ask: crate::system::wifi_client::WifiAsk) -> Result<(), String> {
-        self.wifi_asks
-            .get()
-            .and_then(|asks| asks.send(ask).ok())
-            .ok_or_else(|| "the Wi-Fi client is not available".to_string())
     }
 
     fn ask_radio(&self, ask: RadioAsk) -> Result<(), String> {
@@ -332,13 +317,6 @@ impl Core {
                 self.refresh_mfi().await
             }
             Action::DabScan => self.ask_radio(RadioAsk::Scan(Band::Dab)),
-            Action::WifiScan => self.ask_wifi(crate::system::wifi_client::WifiAsk::Scan),
-            Action::WifiConnect { ssid, password } => {
-                self.ask_wifi(crate::system::wifi_client::WifiAsk::Join { ssid, password })
-            }
-            Action::WifiForget { ssid } => {
-                self.ask_wifi(crate::system::wifi_client::WifiAsk::Forget { ssid })
-            }
             Action::FmScan => self.ask_radio(RadioAsk::Scan(Band::Fm)),
             Action::DabStopScan => self.ask_radio(RadioAsk::StopScan),
             Action::DabPlay { service_id } => {
@@ -734,8 +712,7 @@ mod tests {
             now_playing: Default::default(),
             audio: None,
             video_playback: None,
-            signals: Default::default(),
-            gnss: Default::default(),
+            telemetry: Default::default(),
             navigation: Default::default(),
             system: Default::default(),
             devices: Default::default(),
@@ -972,7 +949,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_page_the_api_asked_for_reaches_every_client() {
+    async fn a_page_the_telemetry_asked_for_reaches_every_client() {
         let dir = TempDir::new();
         let (core, path) = start(&dir);
         let mut main = Peer::hello(&path).await;

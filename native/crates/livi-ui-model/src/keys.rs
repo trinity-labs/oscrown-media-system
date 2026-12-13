@@ -43,7 +43,7 @@ pub struct Context {
     pub editing: bool,
     pub projection: bool,
     pub streaming: bool,
-    pub dashboard: bool,
+    pub telemetry: bool,
     pub settings_depth: usize,
     pub first: bool,
     pub repeat: bool,
@@ -160,7 +160,7 @@ pub fn decide(code: &str, ctx: Context, config: &Value) -> Outcome {
         return Outcome::CycleSession;
     }
 
-    if ctx.dashboard && !in_nav && !form {
+    if ctx.telemetry && !in_nav && !form {
         if left {
             return if ctx.first && !ctx.repeat {
                 Outcome::ToNav
@@ -257,7 +257,7 @@ pub fn decide(code: &str, ctx: Context, config: &Value) -> Outcome {
 
     if !in_nav && back {
         if ctx.editing {
-            return if ctx.dashboard {
+            return if ctx.telemetry {
                 Outcome::ToNav
             } else {
                 Outcome::StopEditing
@@ -371,7 +371,7 @@ mod tests {
             editing: false,
             projection: false,
             streaming: false,
-            dashboard: false,
+            telemetry: false,
             settings_depth: 0,
             first: false,
             repeat: false,
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn the_first_dashboard_steps_back_to_the_nav() {
         let mut c = ctx(Zone::Main);
-        c.dashboard = true;
+        c.telemetry = true;
         assert_eq!(decide("ArrowLeft", c, &config()), Outcome::Pager(-1));
         assert_eq!(decide("ArrowRight", c, &config()), Outcome::Pager(1));
         c.first = true;

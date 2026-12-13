@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms: see NOTICE
 
+import { OscApps } from "osc-apps.slint";
+import { OscHome } from "osc-home.slint";
 import "fonts/Roboto-300.ttf";
 import "fonts/Roboto-400.ttf";
 import "fonts/Roboto-500.ttf";
@@ -24,11 +26,19 @@ import { InteractionPage, InteractionState, InteractionChoice } from "interactio
 export { Theme, Ui, Focus, FocusZone, Page, PhoneState, TabData, TouchPhase, SpectrumState, SettingsState, ScreenKind, RowData, RowKind, PickData, KnobData, WheelData, MediaSource, MediaText, Press, DabState, StationData, SourceData, Band, DashState, GaugeData, CapData, TrailData, LabelData, LaneData, LaneArrowData, LampData, OverlayState, MaskData, ViewArea, TouchCalibrationState, Keyboard, KeyboardMode, KeyKind, KeyData, KeyRow, InteractionState, InteractionChoice }
 
 export component AppWindow inherits Window {
+    property <bool> osc-startup: true;
+    property <int> osc-boot-stage: 0;
+    property <bool> osc-home: false;
+    property <bool> osc-apps: true;
+    callback osc-launch(int);
+    property <bool> osc-blank: false;
+    property <bool> osc-modern: false;
     in-out property <Page> page: Page.media;
     in property <[TabData]> tabs;
     in property <image> projection-icon;
     in property <PhoneState> phone;
     in property <string> clock;
+    in property <string> osc-date;
     in property <bool> right-hand;
     in property <int> stream-width: 1280;
     in property <int> stream-height: 720;
@@ -77,7 +87,7 @@ export component AppWindow inherits Window {
     public function wake-nav() {
         root.nav-asleep = false;
         DashState.dots-shown = true;
-        if (root.page == Page.dashboard) {
+        if (root.page == Page.telemetry) {
             nav-timer.start();
             nav-timer.restart();
         } else {
@@ -98,7 +108,7 @@ export component AppWindow inherits Window {
         root.wake-nav();
     }
 
-    title: "LIVI";
+    title: "OSCrown Media System";
     default-font-family: "Roboto";
     preferred-width: 1280px;
     preferred-height: 720px;
@@ -128,14 +138,14 @@ export component AppWindow inherits Window {
         root.wake-nav();
     }
 
-    property <bool> banded: root.page == Page.dashboard && DashState.enabled && DashState.strip;
+    property <bool> banded: root.page == Page.telemetry && DashState.enabled && DashState.strip;
     changed banded => {
         if !self.banded {
             DashState.band({});
         }
     }
 
-    if root.page == Page.dashboard: Dashboard {
+    if root.page == Page.telemetry: Dashboard {
         x: root.content-left;
         y: root.content-top;
         width: root.content-width;
@@ -150,19 +160,29 @@ export component AppWindow inherits Window {
         height: root.nav-hidden ? root.content-height : root.area-height;
         if !root.right-hand && !root.nav-hidden: Nav {
             tabs: root.tabs;
-            active: root.page;
+            active: root.osc-apps ? Page.projection : root.page;
             phone: root.phone;
             clock: root.clock;
             right-hand: false;
             asleep: root.nav-asleep;
+            home => { root.osc-apps = false; root.osc-home = true; }
             select(p) => {
+                root.osc-apps = p == Page.projection;
                 root.page = p;
                 root.page-chosen(p);
             }
         }
         Rectangle {
             horizontal-stretch: 1;
-            if root.page == Page.projection: ProjectionPage {
+            if root.osc-apps: OscApps {
+                width: parent.width; height: parent.height; date: root.osc-date;
+                launch(id) => {
+                    root.osc-apps = false;
+                    if id == 11 { root.osc-home = true; }
+                    else { root.osc-launch(id); }
+                }
+            }
+            if root.page == Page.projection && !root.osc-apps: ProjectionPage {
                 width: parent.width;
                 height: parent.height;
                 streaming: root.phone == PhoneState.streaming;
@@ -193,7 +213,7 @@ export component AppWindow inherits Window {
                 mirror-idle <=> root.mirror-idle;
                 mirror-leave => { root.mirror-leave(); }
             }
-            if root.page == Page.media && root.local-video: Rectangle {
+            if root.page == Page.media && root.local-video && !root.osc-apps: Rectangle {
                 if root.held: VideoHeld {}
                 VideoControls {
                     x: root.view-area.left * 1phx;
@@ -211,7 +231,7 @@ export component AppWindow inherits Window {
                     close => { root.video-close(); }
                 }
             }
-            if root.page == Page.media && !root.local-video: MediaPage {
+            if root.page == Page.media && !root.local-video && !root.osc-apps: MediaPage {
                 width: parent.width;
                 height: parent.height;
                 track-title: root.track-title;
@@ -232,15 +252,15 @@ export component AppWindow inherits Window {
                 seek(f) => { root.seek(f); }
                 spectrum-changed(on) => { root.spectrum-changed(on); }
             }
-            if root.page == Page.settings: SettingsView {
+            if root.page == Page.settings && !root.osc-apps: SettingsView {
                 width: parent.width;
                 height: parent.height;
             }
-            if root.page == Page.interaction: InteractionPage {
+            if root.page == Page.interaction && !root.osc-apps: InteractionPage {
                 width: parent.width;
                 height: parent.height;
             }
-            if root.page == Page.camera && !root.camera-found: Rectangle {
+            if root.page == Page.camera && !root.camera-found && !root.osc-apps: Rectangle {
                 background: Theme.background;
                 Text {
                     text: root.no-camera;
@@ -251,12 +271,14 @@ export component AppWindow inherits Window {
         }
         if root.right-hand && !root.nav-hidden: Nav {
             tabs: root.tabs;
-            active: root.page;
+            active: root.osc-apps ? Page.projection : root.page;
             phone: root.phone;
             clock: root.clock;
             right-hand: true;
             asleep: root.nav-asleep;
+            home => { root.osc-apps = false; root.osc-home = true; }
             select(p) => {
+                root.osc-apps = p == Page.projection;
                 root.page = p;
                 root.page-chosen(p);
             }
@@ -272,6 +294,57 @@ export component AppWindow inherits Window {
         window-width: root.area-width;
         x: root.area-left + root.area-width - self.width - 16px;
         y: root.area-top + 16px;
+    }
+    if root.osc-home: OscHome {
+        width: root.width; height: root.height; clock: root.clock;
+        modern <=> root.osc-modern;
+        open(p) => { root.osc-apps = p == Page.projection; root.page = p; root.page-chosen(p); root.osc-home = false; }
+        blank => { root.osc-boot-stage = 0; root.osc-startup = true; }
+    }
+    public function wake-osc() -> bool {
+        if root.osc-blank {
+            root.osc-blank = false;
+            root.osc-home = true;
+            return true;
+        }
+        return false;
+    }
+    if root.osc-blank: Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height; background: #000000;
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            // Native 2560 x 1440 asset, capped at 1:1 with the preview zoom of 200%.
+            width: min(parent.width, 1280px); height: min(parent.height, 720px);
+            source: @image-url("icons/mini-logo-2560x1440.png");
+            image-fit: contain;
+        }
+        TouchArea { clicked => { root.wake-osc(); } }
+    }
+    // Fade in only after the first frame; preserve the image aspect ratio.
+    if root.osc-startup: Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        background: #000000;
+        opacity: root.osc-boot-stage == 3 ? 0 : 1;
+        animate opacity { duration: 600ms; easing: ease; }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width, 1280px); height: min(parent.height, 720px);
+            source: @image-url("icons/mini-logo-2560x1440.png");
+            image-fit: contain;
+            opacity: root.osc-boot-stage == 0 ? 0 : 1;
+            animate opacity { duration: 900ms; easing: ease-in-out; }
+        }
+        TouchArea { }
+        Timer {
+            interval: root.osc-boot-stage == 0 ? 150ms : root.osc-boot-stage == 1 ? 900ms : root.osc-boot-stage == 2 ? 1800ms : 650ms;
+            running: root.osc-startup;
+            triggered => {
+                if root.osc-boot-stage < 3 { root.osc-boot-stage += 1; }
+                else { root.osc-startup = false; }
+            }
+        }
     }
     if TouchCalibrationState.active: TouchCalibration {
         width: root.width;

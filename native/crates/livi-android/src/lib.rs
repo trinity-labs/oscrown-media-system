@@ -12,14 +12,16 @@ mod hotspot;
 mod logcat;
 mod media;
 mod planes;
-mod storage;
 mod update;
 mod volume;
 
+use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use iap2_usbmux::TunRequest;
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JClass, JObject, JString};
 use jni::sys::{jboolean, jfloat, jint};
@@ -124,7 +126,7 @@ fn core(app: &AndroidApp) -> Result<PathBuf, String> {
         sockets: paths.helper.clone(),
         mfi: files.join("mfi"),
         lockdown: files.join("lockdown"),
-        net: net(),
+        tunnel: iap2_usbmux::Tunnel::new(Arc::new(tun)),
         phones,
         hotspot: Arc::new(hotspot::open),
         drop_phone,
@@ -144,7 +146,6 @@ fn core(app: &AndroidApp) -> Result<PathBuf, String> {
         }),
         ..Resources::in_process()
     };
-    livi_core::removable::provide(Box::new(storage::Shared));
     let instance = Instance::claim(paths)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -161,9 +162,6 @@ fn core(app: &AndroidApp) -> Result<PathBuf, String> {
                     false
                 }
             };
-            if restart && call(jni_str!("exit"), true).is_ok() {
-                return;
-            }
             let _ = CORE_EXIT.set(restart);
             let _ = slint::invoke_from_event_loop(|| {
                 let _ = slint::quit_event_loop();
@@ -171,14 +169,6 @@ fn core(app: &AndroidApp) -> Result<PathBuf, String> {
         })
         .map_err(|e| format!("no core thread: {e}"))?;
     Ok(socket)
-}
-
-fn net() -> Option<Arc<livi_netstack::host::Host>> {
-    let net = livi_netstack::host::Host::start()
-        .inspect_err(|e| eprintln!("[android] no network stack: {e}"))
-        .ok()?;
-    livi_netstack::client::set(net.connector());
-    Some(net)
 }
 
 fn call(method: &jni::strings::JNIStr, flag: bool) -> jni::errors::Result<()> {
@@ -253,6 +243,34 @@ fn pick() {
     }
 }
 
+fn tun(request: &TunRequest) -> io::Result<OwnedFd> {
+    let fd = activity::with(|env, activity| {
+        let addresses = request
+            .addresses
+            .iter()
+            .map(|(address, prefix)| format!("{address}/{prefix}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let addresses = env.new_string(addresses)?;
+        env.call_method(
+            activity,
+            jni_str!("tun"),
+            jni_sig!("(Ljava/lang/String;I)I"),
+            &[
+                JValue::Object(&addresses),
+                JValue::Int(jint::from(request.mtu)),
+            ],
+        )?
+        .i()
+    })
+    .map_err(|e| io::Error::other(format!("VPN service: {e}")))?;
+    if fd < 0 {
+        return Err(io::Error::other("the VPN service opened no interface"));
+    }
+    // SAFETY: Java detached the tun fd and hands its ownership over.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_fio_livi_LiviActivity_screen<'caller>(
     _env: EnvUnowned<'caller>,
@@ -289,7 +307,7 @@ extern "system" fn Java_dev_fio_livi_LiviActivity_bluetoothAddress<'caller>(
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_dev_fio_livi_LiviActivity_publish<'caller>(
+extern "system" fn Java_dev_fio_livi_LiviActivity_telemetry<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     json: JString<'caller>,
@@ -297,7 +315,7 @@ extern "system" fn Java_dev_fio_livi_LiviActivity_publish<'caller>(
     let json = env
         .with_env(|env| json.try_to_string(env))
         .resolve::<LogErrorAndDefault>();
-    livi_core::publish_from_host(&json);
+    livi_core::telemetry_from_host(&json);
 }
 
 #[unsafe(no_mangle)]

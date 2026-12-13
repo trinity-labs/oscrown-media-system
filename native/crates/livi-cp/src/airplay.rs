@@ -11,9 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-
-use crate::net::{Listener, Stream, WriteHalf as OwnedWriteHalf};
+use tokio::net::tcp::OwnedWriteHalf;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, mpsc};
 
 use crate::bplist::{self, Value, dict};
@@ -175,7 +174,6 @@ pub struct AirplaySender {
     pub name: Option<String>,
     pub model: Option<String>,
     pub controller_id: Option<String>,
-    pub local: Option<SocketAddr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -253,7 +251,7 @@ pub struct AirplayCtx {
     pub sample_rate: u32,
 }
 
-pub async fn serve(listener: Listener, ctx: Arc<AirplayCtx>) {
+pub async fn serve(listener: TcpListener, ctx: Arc<AirplayCtx>) {
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
@@ -314,7 +312,7 @@ struct Conn {
     rate: u32,
 }
 
-async fn connection(stream: Stream, peer: SocketAddr, ctx: Arc<AirplayCtx>) {
+async fn connection(stream: TcpStream, peer: SocketAddr, ctx: Arc<AirplayCtx>) {
     let local = stream.local_addr().unwrap_or(peer);
     let (remote, commands) = AirplayRemote::channel();
     let (mut rd, mut wr) = stream.into_split();
@@ -338,10 +336,7 @@ async fn connection(stream: Stream, peer: SocketAddr, ctx: Arc<AirplayCtx>) {
         close: Arc::new(Notify::new()),
         started: false,
         mirror_since: None,
-        sender: AirplaySender {
-            local: Some(local),
-            ..AirplaySender::default()
-        },
+        sender: AirplaySender::default(),
         remote,
         commands: Some(commands),
         clock: None,
@@ -911,13 +906,13 @@ fn event_port(
     port
 }
 
-async fn drain(mut stream: Stream) {
+async fn drain(mut stream: TcpStream) {
     let mut buf = vec![0u8; 4096];
     while matches!(stream.read(&mut buf).await, Ok(n) if n > 0) {}
 }
 
 async fn events(
-    stream: Stream,
+    stream: TcpStream,
     mut cipher: ControlCipher,
     mut commands: mpsc::UnboundedReceiver<AirplayCommand>,
 ) {

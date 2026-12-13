@@ -10,7 +10,7 @@ pub fn set_offset(minutes: Option<i32>) {
     *OFFSET.lock().unwrap_or_else(|e| e.into_inner()) = minutes;
 }
 
-fn now() -> (i32, i32) {
+fn now_tm() -> libc::tm {
     // SAFETY: time accepts a null output pointer.
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     let offset = *OFFSET.lock().unwrap_or_else(|e| e.into_inner());
@@ -26,7 +26,17 @@ fn now() -> (i32, i32) {
             libc::localtime_r(&now, &mut tm);
         },
     }
+    tm
+}
+
+fn now() -> (i32, i32) {
+    let tm = now_tm();
     (tm.tm_hour, tm.tm_min)
+}
+
+pub fn date_text() -> String {
+    let tm = now_tm();
+    format!("{:02}/{:02}/{:02}", tm.tm_mday, tm.tm_mon + 1, (tm.tm_year + 1900).rem_euclid(100))
 }
 
 pub fn now_text() -> String {

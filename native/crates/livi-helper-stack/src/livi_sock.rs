@@ -224,13 +224,6 @@ where
                 err_json(&format!("no wired session for {udid:?}"))
             }
         }
-        CpRequest::StartWireless(mac) => {
-            if state.start_wireless_again(&mac) {
-                ok_json()
-            } else {
-                err_json(&format!("no bluetooth session for {mac:?}"))
-            }
-        }
         CpRequest::ResetWired(udid) => {
             if state.reset_wired(&udid) {
                 println!("[cp-sock] reset-wired: {udid} gets a USB reset");
@@ -293,7 +286,7 @@ pub fn run_bluetooth<A>(
     link: impl FnOnce(LinkConfig) -> (LinkChannel, ArtworkRx),
     auth: A,
     identity: Identity,
-    mut cp: CpConfig,
+    cp: CpConfig,
     bcast: Broadcaster,
     state: Arc<HelperState>,
     peer: String,
@@ -311,14 +304,11 @@ pub fn run_bluetooth<A>(
         ..LinkConfig::default()
     });
     let (tx, rx) = mpsc::channel(64);
-    let again = state.wireless_started(&peer);
-    cp.start_again = Some(again.clone());
     let accessory = run_accessory(channel, auth, identity, cp, tx, state.vehicle_feed());
     tokio::spawn(async move {
         state.link_up(&peer);
         accessory.await;
         state.link_down(&peer);
-        state.wireless_ended(&peer, &again);
     });
     let ident: SharedTag = Default::default();
     tokio::spawn(pump_events_for(

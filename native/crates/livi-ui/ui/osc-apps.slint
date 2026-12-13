@@ -1,0 +1,62 @@
+import { Theme } from "theme.slint";
+export struct OscApp { name: string, icon: image, tint: color, available: bool, detail: string }
+export component OscApps inherits Rectangle {
+    callback launch(int);
+    in property <string> date;
+    property <int> selected: -1;
+    property <[OscApp]> apps: [
+        {name:"Musique",icon:@image-url("icons/osc-music-double.svg"),tint:#ed4376,available:true,detail:"Bibliothèque locale"},
+        {name:"Vidéos",icon:@image-url("icons/PlayCircleOutlined.svg"),tint:#9965ea,available:true,detail:"Films et enregistrements"},
+        {name:"Fichiers",icon:@image-url("icons/FolderOutlined.svg"),tint:#35a7ee,available:true,detail:"Médias locaux et USB"},
+        {name:"PhoneConnect",icon:@image-url("icons/PhoneIphoneOutlined.svg"),tint:#48bd8a,available:true,detail:"Connecter un téléphone"},
+        {name:"Radio",icon:@image-url("icons/RadioOutlined.svg"),tint:#e85449,available:false,detail:"Service à intégrer"},
+        {name:"Bluetooth",icon:@image-url("icons/BluetoothOutlined.svg"),tint:#4d8afa,available:false,detail:"Adaptateur absent"},
+        {name:"Wi-Fi",icon:@image-url("icons/WifiOutlined.svg"),tint:#33b7c8,available:false,detail:"Adaptateur absent"},
+        {name:"Véhicule",icon:@image-url("icons/mini-front-simple.svg"),tint:#8395a8,available:false,detail:"MINI non raccordée"},
+        {name:"Réglages",icon:@image-url("icons/SettingsOutlined.svg"),tint:#8895aa,available:true,detail:"Son, écran et préférences"},
+        {name:"OSCrown",icon:@image-url("icons/logo-osc-black.svg"),tint:#ed984e,available:true,detail:"Informations et outils"},
+        {name:"Appareils",icon:@image-url("icons/CableOutlined.svg"),tint:#6d88c8,available:true,detail:"Connexions et appareils"},
+        {name:"MINI",icon:@image-url("icons/mini-home.svg"),tint:#004225,available:true,detail:"Interface constructeur"}
+    ];
+    background: #000000;
+    Image { width:parent.width; height:parent.height; source:@image-url("icons/mini-logo-2560x1440.png"); image-fit:contain; opacity:0.28; }
+    Rectangle { width:parent.width; height:parent.height; background:@linear-gradient(180deg, #00000033, #000000aa); }
+    Image { x:32px; y:20px; width:14px; height:16px; source:@image-url("icons/trinity-mark.png"); image-fit:contain; colorize:#d7dce5; }
+    Text { x:53px; y:16px; height:24px; vertical-alignment:center; text:"OSC Media System"; color:#d7dce5; font-size:11px; letter-spacing:0.3px; }
+    // Hardware indicators stay dim until their services are integrated.
+    Image { x:root.width - 180px; y:20px; width:16px; height:16px; source:@image-url("icons/WifiOutlined.svg"); image-fit:contain; colorize:#626976; }
+    Text { x:root.width - 155px; y:16px; width:22px; height:24px; text:"5G"; font-size:10px; font-weight:600; color:#626976; horizontal-alignment:center; vertical-alignment:center; }
+    Image { x:root.width - 122px; y:20px; width:16px; height:16px; source:@image-url("icons/NotificationsNoneOutlined.svg"); image-fit:contain; colorize:#9daac0; }
+    Text { x:root.width - 102px; y:16px; width:70px; height:24px; text:root.date; color:#9daac0; font-size:11px; horizontal-alignment:right; vertical-alignment:center; }
+    for app[i] in root.apps: Rectangle {
+        x:20px + mod(i,4) * ((root.width - 40px) / 4);
+        y:94px + floor(i/4) * ((root.height - 190px) / 3);
+        width:(root.width - 40px)/4;
+        height:(root.height - 190px)/3;
+        Rectangle {
+            x:(parent.width - self.width)/2; y:4px;
+            width:min(80px,parent.height - 48px); height:self.width;
+            border-radius:17px;
+            background:i == 9 ? #ffffff : i == 11 ? #004225 : app.available ? @linear-gradient(145deg, app.tint, app.tint.darker(0.18)) : #d3d3d3;
+            border-width: app.available && (touch.has-hover || root.selected==i) ? 2px : 1px;
+            border-color: app.available && (touch.has-hover || root.selected==i) ? Theme.primary : i == 11 ? #004225 : #ffffff20;
+            if i != 9: Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:parent.width * (i == 11 ? 0.80 : 0.62); height:i == 11 ? self.width * 80 / 180 : parent.height * 0.62; source:app.icon; image-fit:contain; colorize:app.available ? #ffffff : #555555; }
+            if i == 9: Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:parent.width * 0.68; height:parent.height * 0.68; source:app.icon; image-fit:contain; }
+        }
+        Text { y:min(80px,parent.height - 48px) + 12px; width:parent.width; height:22px; text:app.name; color:app.available ? #ffffff : #b4bac5; font-size:14px; font-weight:500; horizontal-alignment:center; }
+        Text { y:min(80px,parent.height - 48px) + 34px; width:parent.width; height:18px; text:app.detail; color:#9daac0; font-size:10px; horizontal-alignment:center; }
+        touch := TouchArea { enabled:app.available; clicked=> { root.launch(i); } }
+    }
+    Rectangle {
+        x:32px; y:root.height - 69px; width:root.width - 64px; height:53px; border-radius:14px;
+        background:@linear-gradient(180deg, #080808, #08080800); border-width:1px; border-color:#ffffff30;
+        HorizontalLayout {
+            x:(parent.width - self.width)/2; width:280px; spacing:20px;
+            for id in [0,2,8,11]: Rectangle {
+                width:id == 11 ? 65px : 45px; height:53px;
+                Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:id == 11 ? 52px : 29px; height:id == 11 ? 35px : 29px; source:id == 0 ? @image-url("icons/osc-music-outline.svg") : root.apps[id].icon; image-fit:contain; colorize:quick.has-hover ? Theme.primary : #e0e5ef; }
+                quick := TouchArea { clicked=>{ root.launch(id); } }
+            }
+        }
+    }
+}

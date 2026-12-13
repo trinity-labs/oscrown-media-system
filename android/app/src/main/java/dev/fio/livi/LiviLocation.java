@@ -14,7 +14,6 @@ import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Looper;
 import android.util.Log;
-import java.time.Instant;
 
 final class LiviLocation {
     static final String[] PERMISSIONS = {
@@ -25,7 +24,7 @@ final class LiviLocation {
     private static final LocationListener LISTENER = new LocationListener() {
         @Override
         public void onLocationChanged(Location fix) {
-            LiviActivity.publish(patch(fix));
+            LiviActivity.telemetry(patch(fix));
         }
 
         @Override
@@ -67,30 +66,26 @@ final class LiviLocation {
     }
 
     private static String patch(Location fix) {
-        StringBuilder json = new StringBuilder("{");
-        json.append("\"Vehicle.CurrentLocation.Latitude\":").append(fix.getLatitude());
-        field(json, "Longitude", fix.getLongitude());
+        StringBuilder json = new StringBuilder("{\"gps\":{");
+        json.append("\"lat\":").append(fix.getLatitude()).append(",\"lng\":").append(fix.getLongitude());
         if (fix.hasAltitude()) {
-            field(json, "Altitude", fix.getAltitude());
+            field(json, "alt", fix.getAltitude());
         }
         if (fix.hasSpeed()) {
-            field(json, "Speed", fix.getSpeed());
+            field(json, "speedMs", fix.getSpeed());
         }
         if (fix.hasBearing()) {
-            field(json, "Heading", fix.getBearing());
+            field(json, "heading", fix.getBearing());
         }
         if (fix.hasAccuracy()) {
-            field(json, "HorizontalAccuracy", fix.getAccuracy());
+            field(json, "accuracyM", fix.getAccuracy());
         }
-        json.append(",\"Vehicle.CurrentLocation.Timestamp\":\"")
-                .append(Instant.ofEpochMilli(fix.getTime()))
-                .append("\"");
-        return json.append("}").toString();
+        return json.append(",\"fixTs\":").append(fix.getTime()).append("}}").toString();
     }
 
     private static void field(StringBuilder json, String key, double value) {
         if (Double.isFinite(value)) {
-            json.append(",\"Vehicle.CurrentLocation.").append(key).append("\":").append(value);
+            json.append(",\"").append(key).append("\":").append(value);
         }
     }
 }

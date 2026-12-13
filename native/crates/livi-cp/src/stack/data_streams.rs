@@ -108,13 +108,9 @@ impl<M: Media> Conn<M> {
         let Some(climate) = self.vehicle_state.as_ref().and_then(VehicleState::climate) else {
             return;
         };
-        let shown = self.climate_reported.replace(climate.clone());
-        let changed: Climate = climate
-            .into_iter()
-            .filter(|(path, v)| shown.as_ref().and_then(|s| s.get(path)) != Some(v))
-            .collect();
-        if !changed.is_empty() {
-            self.emit(StackEvent::Climate(changed));
+        if self.climate_reported.as_ref() != Some(&climate) {
+            self.climate_reported = Some(climate.clone());
+            self.emit(StackEvent::Climate(climate));
         }
     }
 

@@ -5,9 +5,7 @@
 use std::io;
 #[cfg(target_os = "android")]
 use std::net::Ipv4Addr;
-#[cfg(target_os = "android")]
-use std::net::Ipv6Addr;
-use std::net::ToSocketAddrs;
+use std::net::{TcpStream, ToSocketAddrs};
 #[cfg(target_os = "android")]
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,27 +32,6 @@ pub(crate) fn served_by(server: Option<Ipv4Addr>) {
     *SERVER.lock().unwrap_or_else(|e| e.into_inner()) = server;
 }
 
-#[cfg(target_os = "android")]
-static BRIDGED: Mutex<Option<Ipv6Addr>> = Mutex::new(None);
-
-#[cfg(target_os = "android")]
-pub fn address() -> Option<String> {
-    BRIDGED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .map(|a| a.to_string())
-}
-
-#[cfg(not(target_os = "android"))]
-pub fn address() -> Option<String> {
-    None
-}
-
-#[cfg(target_os = "android")]
-pub(crate) fn bridged(address: Option<Ipv6Addr>) {
-    *BRIDGED.lock().unwrap_or_else(|e| e.into_inner()) = address;
-}
-
 pub const CHOICE: &str = "livi-link";
 
 static WATCHED: AtomicBool = AtomicBool::new(false);
@@ -72,7 +49,7 @@ pub fn absent() -> bool {
     WATCHED.load(Ordering::SeqCst) && !ON_BUS.load(Ordering::SeqCst)
 }
 
-pub fn connect(port: u16, timeout: Duration) -> io::Result<livi_netstack::SyncStream> {
+pub fn connect(port: u16, timeout: Duration) -> io::Result<TcpStream> {
     if absent() {
         return Err(io::Error::new(
             io::ErrorKind::NotConnected,
@@ -114,22 +91,17 @@ pub fn attached() -> bool {
     host_iface().is_some()
 }
 
-#[cfg(target_os = "android")]
-pub fn attached() -> bool {
-    name().is_some()
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(target_os = "linux"))]
 pub fn attached() -> bool {
     own_ipv4().into_iter().any(on_link)
 }
 
-#[cfg_attr(any(target_os = "linux", target_os = "android"), allow(dead_code))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn on_link(ip: std::net::Ipv4Addr) -> bool {
     matches!(ip.octets(), [10, 10, 10, _])
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(target_os = "linux"))]
 fn own_ipv4() -> Vec<std::net::Ipv4Addr> {
     let mut out = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();

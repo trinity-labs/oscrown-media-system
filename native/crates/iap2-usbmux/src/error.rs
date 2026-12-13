@@ -3,6 +3,7 @@
 // Additional terms: see NOTICE
 
 use std::io;
+use std::net::Ipv6Addr;
 
 use livi_session_io::usb::UsbError;
 
@@ -22,6 +23,8 @@ pub enum Error {
     NoUsbDevice { bus: u8, address: u8 },
     #[error("no NCM function in the active config")]
     NoNcmFunction,
+    #[error("no interface carries {0}")]
+    NoInterface(Ipv6Addr),
     #[error("mux connect to port {0} failed")]
     ConnectFailed(u16),
     #[error("{what}: {source}")]
@@ -42,6 +45,8 @@ pub enum Error {
     UsbmuxInterface(#[from] UsbError),
     #[error(transparent)]
     Join(#[from] tokio::task::JoinError),
+    #[error("{0}")]
+    OpenTun(#[source] io::Error),
 }
 
 impl Error {

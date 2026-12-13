@@ -156,8 +156,8 @@ fn rgb(c: Option<[u8; 3]>) -> Color {
 
 fn tab(t: Tab) -> TabData {
     let (page, name) = match t {
-        Tab::Projection => (Page::Projection, "CropPortraitOutlined"),
-        Tab::Dashboard => (Page::Dashboard, "SpeedOutlined"),
+        Tab::Projection => (Page::Projection, "HomeOutlined"),
+        Tab::Telemetry => (Page::Telemetry, "SpeedOutlined"),
         Tab::Media => (Page::Media, "PlayCircleOutlined"),
         Tab::Camera => (Page::Camera, "CameraOutlined"),
         Tab::Settings => (Page::Settings, "SettingsOutlined"),
@@ -222,7 +222,7 @@ fn apply(ui: &AppWindow, update: Update) {
         Update::Dash(d) => {
             let before = dashboard_ui::map_shown(ui);
             dashboard_ui::apply(ui, *d);
-            if ui.get_page() == Page::Dashboard && dashboard_ui::map_shown(ui) != before {
+            if ui.get_page() == Page::Telemetry && dashboard_ui::map_shown(ui) != before {
                 report_page(ui);
             }
         }
@@ -241,7 +241,7 @@ fn apply(ui: &AppWindow, update: Update) {
             (_, Page::Interaction) => {}
             (Front::Projection, Page::Projection) => {}
             (Front::Projection, _) => choose(ui, Page::Projection),
-            (Front::Livi, Page::Projection) if ui.get_phone() != PhoneState::Streaming => {}
+            (Front::Livi, Page::Projection) if ui.get_phone() == PhoneState::Connected => {}
             (_, Page::Projection) => choose(ui, Page::Media),
             _ => {}
         },
@@ -326,7 +326,7 @@ fn open_path(ui: &AppWindow, path: &str) {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let page = match parts.first().copied() {
         None | Some("projection") => Page::Projection,
-        Some("dashboard") => Page::Dashboard,
+        Some("telemetry") => Page::Telemetry,
         Some("media") => Page::Media,
         Some("camera") => Page::Camera,
         Some("settings") => Page::Settings,
@@ -360,10 +360,10 @@ pub(crate) fn choose(ui: &AppWindow, page: Page) {
 fn reported(ui: &AppWindow, client: &Client, page: Page) {
     let (front, path) = match page {
         Page::Projection => (Front::Projection, Some("/".into())),
-        Page::Dashboard if dashboard_ui::map_shown(ui) => {
-            (Front::Cluster, Some("/dashboard".into()))
+        Page::Telemetry if dashboard_ui::map_shown(ui) => {
+            (Front::Cluster, Some("/telemetry".into()))
         }
-        Page::Dashboard => (Front::Livi, Some("/dashboard".into())),
+        Page::Telemetry => (Front::Livi, Some("/telemetry".into())),
         Page::Media => (Front::Livi, Some(media_ui::path(ui))),
         Page::Camera => (Front::Camera, Some("/camera".into())),
         Page::Settings => (Front::Livi, Some("/settings".into())),
@@ -514,6 +514,25 @@ fn wire(ui: &AppWindow, client: &Client) {
             }
         }
     });
+    ui.on_osc_launch({
+        let weak = weak.clone();
+        let c = client.clone();
+        move |id| {
+            let Some(ui) = weak.upgrade() else { return };
+            let page = match id { 0..=2 => Page::Media, 3 => Page::Projection, _ => Page::Settings };
+            ui.set_page(page);
+            reported(&ui, &c, page);
+            match id {
+                0 => media_ui::osc_library(&ui, &c, "Music"),
+                1 => media_ui::osc_library(&ui, &c, "Videos"),
+                2 => media_ui::osc_library(&ui, &c, ""),
+                8 => settings_ui::reset_to_root(&ui, &c),
+                9 => settings_ui::open_path(&ui, &c, "system"),
+                10 => settings_ui::open_path(&ui, &c, "devices"),
+                _ => {}
+            }
+        }
+    });
     ui.on_touch({
         let c = client.clone();
         move |phase, x, y| send_touch(&c, phase, x, y)
@@ -645,6 +664,7 @@ pub fn run(
         std::env::var("LIVI_OUTPUT_APP_ID").unwrap_or_else(|_| "dev.f-io.livi".into()),
     )?;
     ui.set_clock(clock::now_text().into());
+    ui.set_osc_date(clock::date_text().into());
     clock::show(&ui.global::<DashState>());
 
     let mut _peer = None;
@@ -685,6 +705,7 @@ pub fn run(
         move || {
             if let Some(ui) = weak.upgrade() {
                 ui.set_clock(clock::now_text().into());
+                ui.set_osc_date(clock::date_text().into());
                 clock::show(&ui.global::<DashState>());
                 secondary::tick_clock();
             }
@@ -734,6 +755,18 @@ pub fn run(
     }
     #[cfg(target_os = "macos")]
     dock_ui::keep(&ui);
+    // Initialize the preview scale before its first visible frame.
+    if let Some(zoom) = std::env::var("LIVI_UI_INITIAL_ZOOM")
+        .ok()
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|z| z.is_finite() && *z >= 1.0 && *z <= 4.0)
+    {
+        BASE_SCALE.set(Some(1.0));
+        ZOOM.set(zoom);
+        ui.global::<Ui>().set_zoom(zoom);
+        apply_zoom(&ui);
+        ui.window().set_position(slint::PhysicalPosition::new(0, 0));
+    }
     ui.show()?;
     #[cfg(target_os = "macos")]
     shape_ui::apply(&ui);
@@ -742,7 +775,7 @@ pub fn run(
         let page = match page.as_str() {
             "projection" => Page::Projection,
             "settings" => Page::Settings,
-            "dashboard" => Page::Dashboard,
+            "telemetry" => Page::Telemetry,
             _ => Page::Media,
         };
         choose(&ui, page);

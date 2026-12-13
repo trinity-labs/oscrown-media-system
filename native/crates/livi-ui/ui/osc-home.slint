@@ -1,0 +1,127 @@
+import { Page } from "nav.slint";
+
+// Native R50-inspired home: vehicle functions remain explicitly unavailable.
+export component OscHome inherits Rectangle {
+    in property <string> clock;
+    in-out property <bool> modern: false;
+    in-out property <string> notice;
+    callback open(Page);
+    callback blank();
+    property <int> selected: 0;
+    property <length> margin: root.width * 0.035;
+    property <length> text-size: root.width < 1000px ? 22px : 30px;
+    property <color> accent: #ed984e;
+    background: root.modern ? #10151b : #151521;
+    forward-focus: keys;
+
+    function activate(index: int) {
+        root.selected = index;
+        if index == 0 { root.notice = "Ordinateur de bord MINI : liaison véhicule non raccordée"; }
+        if index == 1 { root.notice = "Navigation MINI non raccordée · Navigation téléphone via CarPlay / Android Auto"; }
+        if index == 2 { root.open(Page.projection); }
+        if index == 3 { root.open(Page.media); }
+        if index == 4 { root.open(Page.settings); }
+        if index == 5 { root.blank(); }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.DownArrow {
+                root.selected = mod(root.selected + 1, 6);
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.UpArrow {
+                root.selected = mod(root.selected + 5, 6);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                root.activate(root.selected);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height * 0.105;
+        background: root.modern ? #1b232d : #35466b;
+        Text {
+            x: root.margin; y: 0px; height: parent.height;
+            text: root.modern ? "OSC" : "MENU";
+            color: #f5f2e9; font-size: root.text-size; font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            x: root.width * 0.72; y: 0px; width: root.width * 0.245;
+            height: parent.height; text: root.clock; color: #f5f2e9;
+            font-size: root.text-size - 2px;
+            horizontal-alignment: right; vertical-alignment: center;
+        }
+        Rectangle { x: 0px; y: parent.height - 2px; width: parent.width; height: 2px; background: root.modern ? #303d4b : #72849c; }
+    }
+
+    if root.modern : Text {
+        x: root.margin; y: root.height * 0.125; height: root.height * 0.06;
+        text: "MINI R50 / Votre espace de conduite";
+        color: #a7b3c2; font-size: root.width < 1000px ? 16px : 20px;
+        vertical-alignment: center;
+    }
+
+    for label[i] in ["Ordinateur de bord", "Navigation GPS", "OSC Media System", "Médias", "Réglages", "MINI"] : Rectangle {
+        property <bool> active: root.selected == i || touch.has-hover || touch.pressed;
+        x: root.margin + mod(i, 2) * root.width * 0.48;
+        y: root.modern ? root.height * (0.21 + floor(i / 2) * 0.19)
+            : root.height * (i < 2 ? 0.15 : i < 4 ? 0.30 : 0.73);
+        width: root.width * 0.45;
+        height: root.modern ? root.height * 0.165 : root.height * 0.12;
+        border-radius: root.modern ? 8px : 0px;
+        background: root.modern ? (self.active ? #283340 : #1c2530) : transparent;
+        border-width: self.active ? 4px : 0px;
+        border-color: root.accent;
+        Text {
+            x: root.width * 0.014; y: 0px;
+            width: parent.width - root.width * 0.028;
+            height: root.modern ? parent.height * 0.63 : parent.height;
+            text: label; color: #f5f2e9;
+            font-size: root.text-size - (i == 2 ? 2px : 0px);
+            font-weight: root.modern ? 500 : 600;
+            vertical-alignment: center;
+        }
+        if root.modern : Text {
+            x: root.width * 0.014; y: parent.height * 0.59;
+            width: parent.width - root.width * 0.028; height: parent.height * 0.30;
+            text: i == 0 ? "Liaison MINI à raccorder" : i == 1 ? "Système MINI à raccorder"
+                : i == 2 ? "Applications OSC" : i == 3 ? "Lecture et sources audio"
+                : i == 4 ? "Préférences LIVI" : "Toucher pour réafficher";
+            color: #a7b3c2; font-size: root.width < 1000px ? 15px : 18px;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            clicked => { keys.focus(); root.activate(i); }
+        }
+    }
+
+    Text {
+        x: root.margin + root.width * 0.014;
+        y: root.height * (root.modern ? 0.795 : 0.50);
+        width: root.width - 2 * root.margin - root.width * 0.028;
+        height: root.height * (root.modern ? 0.085 : 0.17);
+        text: root.notice; wrap: word-wrap;
+        color: #eeb987; font-size: root.width < 1000px ? 16px : 20px;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 0px; y: root.height * 0.90; width: root.width; height: root.height * 0.10;
+        background: root.modern ? #1b232d : #35466b;
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: root.modern ? #303d4b : #72849c; }
+        Text {
+            x: root.margin; y: 0px; height: parent.height;
+            // Temporary demonstration value; no vehicle sensor connected.
+            text: "20 °C"; color: #d3dae5;
+            font-weight: 700;
+            font-size: root.text-size; vertical-alignment: center;
+        }
+
+    }
+}

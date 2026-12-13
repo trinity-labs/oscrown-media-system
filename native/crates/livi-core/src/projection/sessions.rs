@@ -31,8 +31,21 @@ impl Projection {
             None => {
                 let index = self.next_index;
                 self.next_index += 1;
-                self.sessions
-                    .push(Entry::new(index, link, transport, device));
+                let mut entry = Entry {
+                    index,
+                    link,
+                    transport,
+                    device: Ids::default(),
+                    active: false,
+                    video: false,
+                    duck_level: 1.0,
+                    duck_ramp_ms: RAMP_UP_MS,
+                    now_playing: NowPlaying::default(),
+                    video_playback: None,
+                    navigation: Navigation::default(),
+                };
+                entry.device.merge(device);
+                self.sessions.push(entry);
                 self.apply_when_idle();
                 index
             }
@@ -42,33 +55,6 @@ impl Projection {
         }
         self.changed();
         index
-    }
-
-    pub(super) fn wait_for(&mut self, link: Link, transport: Transport, device: &Ids) {
-        match self.waiting.iter_mut().find(|s| s.link == link) {
-            Some(s) => {
-                s.transport = transport;
-                s.device.merge(device);
-            }
-            None => self.waiting.push(Entry::new(0, link, transport, device)),
-        }
-        self.publish();
-    }
-
-    pub(super) fn arrived(&mut self, link: Link, device: &Ids) {
-        let Some(i) = self.waiting.iter().position(|s| s.device.overlaps(device)) else {
-            return;
-        };
-        let early = self.waiting.remove(i);
-        self.tell(early.link, Do::Close);
-        if let Some(s) = self.by_link(link) {
-            let mut known = early.device;
-            known.merge(&s.device);
-            s.device = known;
-            s.now_playing = early.now_playing;
-            s.navigation = early.navigation;
-        }
-        self.publish();
     }
 
     pub(super) fn video_up(&mut self, link: Link) {
@@ -146,10 +132,6 @@ impl Projection {
 
     pub(super) fn close_by_link(&mut self, link: Link) {
         let Some(i) = self.sessions.iter().position(|s| s.link == link) else {
-            if let Some(i) = self.waiting.iter().position(|s| s.link == link) {
-                self.waiting.remove(i);
-                self.publish();
-            }
             return;
         };
         let closed = self.sessions.remove(i);
@@ -258,7 +240,7 @@ impl Projection {
 
     pub(super) fn targets(&self) -> Vec<(String, Option<String>)> {
         let on_cable = |mac: &str| {
-            self.sessions.iter().chain(&self.waiting).any(|s| {
+            self.sessions.iter().any(|s| {
                 s.transport == Transport::Usb
                     && s.device
                         .bt_mac
@@ -345,11 +327,6 @@ impl Projection {
                 }
             });
         }
-        for s in &self.waiting {
-            if s.device.overlaps(&gone.ids()) {
-                self.tell(s.link, Do::Close);
-            }
-        }
         if let Some(mac) = gone.bt_mac() {
             tokio::spawn(self.devices.shared.clone().unpair(mac.to_string()));
         }
@@ -372,7 +349,7 @@ impl Projection {
         let sessions = Sessions {
             active,
             video,
-            held: !self.cp_signals.video_allowed()
+            held: !self.cp_telemetry.video_allowed()
                 && (self.local_video.is_some() || video && active == Some(Protocol::Airplay)),
             position: position.map_or(0, |i| i as u32 + 1),
             total: self.sessions.len() as u32,

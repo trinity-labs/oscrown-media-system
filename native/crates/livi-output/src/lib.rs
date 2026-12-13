@@ -115,7 +115,7 @@ pub trait Outside: 'static {
 
     fn open_file(
         &self,
-        uri: &str,
+        path: &str,
         from: f64,
         push: livi_audio::file::Push,
     ) -> Option<Self::FilePlayer>;

@@ -69,3 +69,18 @@ assets/livi-link/*/*.lfwb
 assets/livi-os/**/*.lfwb
 assets/livi-link/*/MANIFEST.md5
 native/crates/livi-link-provision/assets/bindshell/*
+
+# Private deployment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*htpasswd*
+secrets/
+backups/
+*.qcow2
+*.img
+*.xwd

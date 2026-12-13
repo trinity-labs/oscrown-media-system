@@ -118,13 +118,19 @@ pub async fn watch(wired: Wired) {
                 };
                 let serial = dev.serial.clone();
                 match open_carkit(&dev, &ctx.lockdown).await {
-                    Ok(stream) => {
-                        println!(
-                            "[wired] {}: carkit channel up, starting iAP2",
-                            short(&serial)
-                        );
-                        run_wired_session(serial.clone(), stream, ncm, ctx, cancel).await;
-                    }
+                    Ok(channel) => match channel.into_stream() {
+                        Some(stream) => {
+                            println!(
+                                "[wired] {}: carkit channel up, starting iAP2",
+                                short(&serial)
+                            );
+                            run_wired_session(serial.clone(), stream, ncm, ctx, cancel).await;
+                        }
+                        None => {
+                            eprintln!("[wired] {}: carkit stream unavailable", short(&serial));
+                            drop(ncm);
+                        }
+                    },
                     Err(e) => {
                         eprintln!("[wired] {}: carkit failed: {e}", short(&serial));
                         drop(ncm);
@@ -384,9 +390,9 @@ pub struct Wired {
     pub state: Arc<HelperState>,
     pub link: Arc<LinkPresence>,
     pub lockdown: PathBuf,
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub net: Option<Arc<livi_netstack::host::Host>>,
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "android")]
+    pub tunnel: Arc<iap2_usbmux::Tunnel>,
+    #[cfg(target_os = "android")]
     pub airplay: Airplay,
 }
 
@@ -404,11 +410,11 @@ async fn run_wired_session<S>(
         cp.av_iface = Some(name.to_string());
     }
     cp.av_address = ncm.address().map(|a| a.to_string());
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "android")]
     let _mdns = ncm
-        .scope()
+        .ifname()
         .zip(ncm.address())
-        .map(|(scope, address)| announce(Wire::Link(scope), address, &cp, &ctx.airplay, true));
+        .map(|(ifname, address)| announce(ifname, address, &cp, &ctx.airplay, true));
     if let Some(read) = ctx.dongle.ap_mac
         && let Ok(Some(mac)) = tokio::task::spawn_blocking(read).await
     {
@@ -501,7 +507,7 @@ async fn forward_starts(
 }
 
 enum LocalNcm {
-    #[cfg(all(any(target_os = "linux", target_os = "android"), not(livi_os)))]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     Local(iap2_usbmux::NcmBridge),
     System(Option<String>),
 }
@@ -509,50 +515,24 @@ enum LocalNcm {
 impl LocalNcm {
     fn ifname(&self) -> Option<&str> {
         match self {
-            #[cfg(all(any(target_os = "linux", target_os = "android"), not(livi_os)))]
-            LocalNcm::Local(_) => None,
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            LocalNcm::Local(b) => Some(b.ifname.as_str()),
             LocalNcm::System(name) => name.as_deref(),
-        }
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    fn scope(&self) -> Option<u32> {
-        match self {
-            #[cfg(not(livi_os))]
-            LocalNcm::Local(b) => Some(b.scope),
-            LocalNcm::System(_) => None,
         }
     }
 
     fn address(&self) -> Option<std::net::Ipv6Addr> {
         match self {
-            #[cfg(all(any(target_os = "linux", target_os = "android"), not(livi_os)))]
-            LocalNcm::Local(b) => Some(b.address),
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            LocalNcm::Local(b) => b.address,
             LocalNcm::System(_) => None,
-        }
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "linux"))]
-#[derive(Clone, Copy)]
-pub(crate) enum Wire<'a> {
-    Iface(&'a str),
-    Link(u32),
-}
-
-#[cfg(any(target_os = "android", target_os = "linux"))]
-impl std::fmt::Display for Wire<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Wire::Iface(name) => f.write_str(name),
-            Wire::Link(scope) => write!(f, "usb link {scope:#x}"),
         }
     }
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub(crate) fn announce(
-    wire: Wire,
+    ifname: &str,
     address: std::net::Ipv6Addr,
     cp: &CpConfig,
     airplay: &Airplay,
@@ -579,17 +559,13 @@ pub(crate) fn announce(
                 txt,
                 address,
             );
-            let started = match wire {
-                Wire::Iface(ifname) => livi_mdns::responder::Responder::start(ifname, service),
-                Wire::Link(scope) => livi_mdns::responder::Responder::on_link(scope, service),
-            };
-            match started {
+            match livi_mdns::responder::Responder::start(ifname, service) {
                 Ok(responder) => {
-                    println!("[mdns] {AIRPLAY_SERVICE} {name:?} port={port} on {wire}");
+                    println!("[mdns] {AIRPLAY_SERVICE} {name:?} port={port} on {ifname}");
                     Some(responder)
                 }
                 Err(e) => {
-                    eprintln!("[mdns] {AIRPLAY_SERVICE} {name:?} not announced on {wire}: {e}");
+                    eprintln!("[mdns] {AIRPLAY_SERVICE} {name:?} not announced on {ifname}: {e}");
                     None
                 }
             }
@@ -597,27 +573,17 @@ pub(crate) fn announce(
         .collect()
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "android"), not(livi_os)))]
+#[cfg(target_os = "android")]
 fn start_ncm_bridge(serial: &str, wired: &Wired) -> LocalNcm {
-    let Some(net) = &wired.net else {
-        eprintln!("[wired] {}: no network stack for the cable", short(serial));
-        return LocalNcm::System(None);
-    };
-    bridged(serial, iap2_usbmux::NcmBridge::start(serial, net))
+    bridged(serial, iap2_usbmux::NcmBridge::start(serial, &wired.tunnel))
 }
 
-#[cfg(all(target_os = "linux", livi_os))]
+#[cfg(target_os = "linux")]
 fn start_ncm_bridge(serial: &str, _wired: &Wired) -> LocalNcm {
-    match iap2_usbmux::kernel_ncm(serial) {
-        Ok(name) => LocalNcm::System(Some(name)),
-        Err(e) => {
-            eprintln!("[wired] {}: kernel ncm unavailable: {e}", short(serial));
-            LocalNcm::System(None)
-        }
-    }
+    bridged(serial, iap2_usbmux::NcmBridge::start(serial))
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "android"), not(livi_os)))]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn bridged(serial: &str, bridge: Result<iap2_usbmux::NcmBridge, iap2_usbmux::Error>) -> LocalNcm {
     match bridge {
         Ok(b) => LocalNcm::Local(b),

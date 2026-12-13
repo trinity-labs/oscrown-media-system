@@ -5,8 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use livi_core_proto::signals::Read;
-use livi_core_proto::vss::paths as p;
+use serde_json::Value;
 
 use crate::server::Core;
 
@@ -45,7 +44,7 @@ pub async fn follow(core: Arc<Core>) {
             let dimmer = s
                 .config
                 .display_brightness_auto
-                .then(|| s.signals.num(p::Cabin::Infotainment::HMI::Dimmer))
+                .then(|| s.telemetry.get("dimmerPct").and_then(Value::as_f64))
                 .flatten()
                 .map(|pct| pct / 100.0);
             (!s.system.display_off).then(|| dimmer.unwrap_or(s.config.display_brightness))

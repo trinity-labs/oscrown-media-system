@@ -342,13 +342,7 @@ impl Registry {
         self.persist();
     }
 
-    pub fn note_airplay(
-        &mut self,
-        controller_id: &str,
-        name: Option<&str>,
-        model: Option<&str>,
-        wired: bool,
-    ) {
+    pub fn note_airplay(&mut self, controller_id: &str, name: Option<&str>, model: Option<&str>) {
         let ids = Ids {
             controller_id: Some(controller_id.to_string()),
             ..Default::default()
@@ -358,6 +352,7 @@ impl Registry {
                 stored: Stored {
                     controller_id: ids.controller_id.clone(),
                     protocol: Some("airplay".into()),
+                    last_transport: Some("wifi".into()),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -371,7 +366,6 @@ impl Registry {
         if s.model.is_none() {
             s.model = model.map(str::to_string);
         }
-        s.last_transport = Some(if wired { "usb" } else { "wifi" }.into());
         s.last_seen = Some(unix_ms().floor());
         self.persist();
     }
@@ -641,16 +635,6 @@ impl Devices {
                 eprintln!("[devices] paging not stopped: {e}");
             }
         }
-    }
-
-    pub fn start_wireless(&self, bt_mac: String) {
-        if self.leaving {
-            return;
-        }
-        let helper = self.helper.clone();
-        tokio::spawn(async move {
-            let _ = helper.start_wireless(&bt_mac).await;
-        });
     }
 
     pub fn seek(&self, ms: u32, bt_mac: Option<String>) {
@@ -1085,7 +1069,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.0.join("devices.json");
         let mut reg = Registry::load(&path);
-        reg.note_airplay("c1", Some("LaPhone"), None, false);
+        reg.note_airplay("c1", Some("LaPhone"), None);
         reg.note_device(&Seen {
             ids: Ids {
                 bt_mac: Some("aa:00:00:00:00:01".into()),

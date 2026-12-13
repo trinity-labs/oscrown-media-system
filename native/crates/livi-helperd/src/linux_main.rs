@@ -71,46 +71,12 @@ impl DeviceConfig {
 
 pub fn host() -> Host {
     let config = config_path();
-    let sockets = HelperSockets::system();
     Host {
-        net: net(&sockets.netstack),
-        sockets,
+        sockets: HelperSockets::system(),
         mfi: config.with_file_name("mfi"),
         lockdown: crate::lockdown_dir(),
         bt_keys: config.with_file_name("bluetooth-keys"),
     }
-}
-
-pub fn share_over_link() -> livi_helper_stack::gateway::Gateway {
-    use livi_helper_stack::gateway::{Gateway, Phones, shares_in};
-    use livi_link_host::link;
-
-    let mut told = livi_link_host::ap::Gateway::default();
-    Gateway::start(
-        || {
-            (DeviceConfig::load().text("wifiInterface") == link::CHOICE).then_some(())?;
-            let iface = link::host_iface()?;
-            let address = livi_helper_stack::net::ipv4_of(&iface)?;
-            Some(Phones { iface, address })
-        },
-        shares_in(config_path()),
-        move |now| told.tell(now),
-    )
-}
-
-fn net(path: &std::path::Path) -> Option<std::sync::Arc<livi_netstack::host::Host>> {
-    let net = livi_netstack::host::Host::start()
-        .inspect_err(|e| eprintln!("[helper] no network stack: {e}"))
-        .ok()?;
-    match net.serve(path) {
-        Ok(()) => println!("[helper] network stack at {}", path.display()),
-        Err(e) => eprintln!(
-            "[helper] network stack not served at {}: {e}",
-            path.display()
-        ),
-    }
-    livi_netstack::client::set(net.connector());
-    Some(net)
 }
 
 pub fn run_wifi_ap() -> ExitCode {
@@ -124,7 +90,7 @@ pub fn run_wifi_ap() -> ExitCode {
         country: dc.text("country"),
         ap_ip: std::env::var("LIVI_AP_IP").unwrap_or_else(|_| "10.10.0.1".into()),
     };
-    livi_helper_stack::wifi_ap::run(cfg, &config_path())
+    livi_helper_stack::wifi_ap::run(cfg)
 }
 
 pub fn run_wifi_ap_status() -> ExitCode {
@@ -210,104 +176,4 @@ pub fn run_bt_tunnel() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-#[cfg(feature = "nm")]
-fn client<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?
-        .block_on(work)
-}
-
-#[cfg(not(feature = "nm"))]
-fn client<T>(_work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
-    Err("this helper is built without NetworkManager".into())
-}
-
-fn client_done(result: Result<(), String>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-pub fn run_wifi_client_scan(iface: Option<String>) -> ExitCode {
-    let Some(iface) = iface else {
-        eprintln!("[wifi-client] usage: --wifi-client-scan <interface>");
-        return ExitCode::FAILURE;
-    };
-    #[cfg(feature = "nm")]
-    let found = client(livi_helper_stack::wifi_client::scan(&iface));
-    #[cfg(not(feature = "nm"))]
-    let found = {
-        let _ = iface;
-        client(std::future::ready(Ok(Vec::<()>::new())))
-    };
-    client_done(found.and_then(|networks| {
-        serde_json::to_string(&networks)
-            .map(|text| println!("{text}"))
-            .map_err(|e| e.to_string())
-    }))
-}
-
-pub fn run_wifi_client_join(iface: Option<String>, key_mgmt: Option<String>) -> ExitCode {
-    let security = key_mgmt
-        .as_deref()
-        .and_then(livi_core_proto::state::ClientSecurity::of_key_mgmt);
-    let (Some(iface), Some(security)) = (iface, security) else {
-        eprintln!(
-            "[wifi-client] usage: --wifi-client-join <interface> <key-mgmt> < {{ssid, password}}"
-        );
-        return ExitCode::FAILURE;
-    };
-    let wanted: Value = serde_json::from_reader(std::io::stdin()).unwrap_or(Value::Null);
-    let field = |k: &str| wanted[k].as_str().unwrap_or_default().to_string();
-    let (ssid, password) = (field("ssid"), field("password"));
-    #[cfg(feature = "nm")]
-    let joined = client(livi_helper_stack::wifi_client::join(
-        &iface, &ssid, security, &password,
-    ));
-    #[cfg(not(feature = "nm"))]
-    let joined = {
-        let _ = (iface, ssid, security, password);
-        client(std::future::ready(Ok(())))
-    };
-    client_done(joined)
-}
-
-pub fn run_wifi_client_apply(iface: Option<String>, on: Option<String>) -> ExitCode {
-    let (Some(iface), Some(on)) = (iface, on) else {
-        eprintln!("[wifi-client] usage: --wifi-client-apply <interface> on|off");
-        return ExitCode::FAILURE;
-    };
-    #[cfg(feature = "nm")]
-    let applied = client(livi_helper_stack::wifi_client::apply(&iface, on == "on"));
-    #[cfg(not(feature = "nm"))]
-    let applied = {
-        let _ = (iface, on);
-        client(std::future::ready(Ok(())))
-    };
-    client_done(applied)
-}
-
-pub fn run_wifi_client_forget(iface: Option<String>) -> ExitCode {
-    let Some(iface) = iface else {
-        eprintln!("[wifi-client] usage: --wifi-client-forget <interface> < {{ssid}}");
-        return ExitCode::FAILURE;
-    };
-    let wanted: Value = serde_json::from_reader(std::io::stdin()).unwrap_or(Value::Null);
-    let ssid = wanted["ssid"].as_str().unwrap_or_default().to_string();
-    #[cfg(feature = "nm")]
-    let forgotten = client(livi_helper_stack::wifi_client::forget(&iface, &ssid));
-    #[cfg(not(feature = "nm"))]
-    let forgotten = {
-        let _ = (iface, ssid);
-        client(std::future::ready(Ok(())))
-    };
-    client_done(forgotten)
 }
