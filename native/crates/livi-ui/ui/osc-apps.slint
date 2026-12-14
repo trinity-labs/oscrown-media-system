@@ -34,8 +34,12 @@ export component OscApps inherits Rectangle {
         width:(root.width - 40px)/4;
         height:(root.height - 190px)/3;
         Rectangle {
-            x:(parent.width - self.width)/2; y:4px;
-            width:min(80px,parent.height - 48px); height:self.width;
+            property <length> base-size: min(80px,parent.height - 48px);
+            x:(parent.width - self.width)/2;
+            y:4px - (self.height - self.base-size)/2;
+            width:self.base-size * (app.available && touch.has-hover ? 1.04 : 1.0);
+            height:self.width;
+            animate width { duration:160ms; easing:ease-in-out; }
             border-radius:17px;
             background:i == 9 ? #ffffff : i == 11 ? #004225 : app.available ? @linear-gradient(145deg, app.tint, app.tint.darker(0.18)) : #d3d3d3;
             border-width: app.available && (touch.has-hover || touch.pressed || root.selected==i) ? 2px : 1px;
