@@ -49,6 +49,18 @@ pub fn about(t: &Strings, f: &Facts) -> Vec<Row> {
         ),
         mono(t.t("settings.version", "Version"), include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../OSC_VERSION")).trim().to_string()),
         mono(t.t("settings.build", "Build"), "Prototype".to_string()),
+        mono(
+            "Operating system".to_string(),
+            std::fs::read_to_string("/etc/alpine-release")
+                .map(|v| format!("Alpine Linux {}", v.trim()))
+                .unwrap_or_else(|_| DASH.to_string()),
+        ),
+        mono(
+            "Linux kernel (running)".to_string(),
+            std::fs::read_to_string("/proc/sys/kernel/osrelease")
+                .map(|v| v.trim().to_string())
+                .unwrap_or_else(|_| DASH.to_string()),
+        ),
     ]
 }
 

@@ -21,8 +21,8 @@ export component OscApps inherits Rectangle {
     background: #000000;
     Image { width:parent.width; height:parent.height; source:@image-url("icons/mini-logo-2560x1440.png"); image-fit:contain; opacity:0.28; }
     Rectangle { width:parent.width; height:parent.height; background:@linear-gradient(180deg, #00000033, #000000aa); }
-    Image { x:32px; y:20px; width:14px; height:16px; source:@image-url("icons/trinity-mark.png"); image-fit:contain; colorize:#d7dce5; }
-    Text { x:53px; y:16px; height:24px; vertical-alignment:center; text:"OSC Media System"; color:#d7dce5; font-size:11px; letter-spacing:0.3px; }
+    Image { x:32px; y:20px; width:14px; height:16px; source:@image-url("icons/trinity-mark.png"); image-fit:contain; colorize:#9daac0; }
+    Text { x:53px; y:16px; height:24px; vertical-alignment:center; text:"OSC Media System"; color:#9daac0; font-size:11px; letter-spacing:0.3px; }
     // Hardware indicators stay dim until their services are integrated.
     Image { x:root.width - 180px; y:20px; width:16px; height:16px; source:@image-url("icons/WifiOutlined.svg"); image-fit:contain; colorize:#626976; }
     Text { x:root.width - 155px; y:16px; width:22px; height:24px; text:"5G"; font-size:10px; font-weight:600; color:#626976; horizontal-alignment:center; vertical-alignment:center; }
@@ -38,10 +38,11 @@ export component OscApps inherits Rectangle {
             width:min(80px,parent.height - 48px); height:self.width;
             border-radius:17px;
             background:i == 9 ? #ffffff : i == 11 ? #004225 : app.available ? @linear-gradient(145deg, app.tint, app.tint.darker(0.18)) : #d3d3d3;
-            border-width: app.available && (touch.has-hover || root.selected==i) ? 2px : 1px;
-            border-color: app.available && (touch.has-hover || root.selected==i) ? Theme.primary : i == 11 ? #004225 : #ffffff20;
-            if i != 9: Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:parent.width * (i == 11 ? 0.80 : 0.62); height:i == 11 ? self.width * 80 / 180 : parent.height * 0.62; source:app.icon; image-fit:contain; colorize:app.available ? #ffffff : #555555; }
-            if i == 9: Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:parent.width * 0.68; height:parent.height * 0.68; source:app.icon; image-fit:contain; }
+            border-width: app.available && (touch.has-hover || touch.pressed || root.selected==i) ? 2px : 1px;
+            border-color: app.available && (touch.has-hover || touch.pressed || root.selected==i) ? (i == 9 || app.tint == #ffffff || app.tint == #000000 ? #ff7800 : i == 11 ? #004225 : app.tint).with-alpha(0.55) : i == 11 ? #004225 : #ffffff20;
+            if i != 9: Image { x:(parent.width - self.width)/2 - (i == 0 ? self.width * 0.0694 : 0px); y:(parent.height - self.height)/2 - (i == 0 ? self.height * 0.0171 : 0px); width:parent.width * (i == 11 ? 0.80 : 0.62); height:i == 11 ? self.width * 80 / 180 : parent.height * 0.62; source:app.icon; image-fit:contain; colorize:app.available ? #ffffff : #555555; }
+            // Center the painted SVG bounds (x: 8..94.49, y: 9..86), not its uneven margins.
+            if i == 9: Image { x:(parent.width - self.width)/2 - self.width * 0.01245; y:(parent.height - self.height)/2 + self.height * 0.025; width:parent.width * 0.64; height:parent.height * 0.64; source:app.icon; image-fit:contain; }
         }
         Text { y:min(80px,parent.height - 48px) + 12px; width:parent.width; height:22px; text:app.name; color:app.available ? #ffffff : #b4bac5; font-size:14px; font-weight:500; horizontal-alignment:center; }
         Text { y:min(80px,parent.height - 48px) + 34px; width:parent.width; height:18px; text:app.detail; color:#9daac0; font-size:10px; horizontal-alignment:center; }
@@ -50,11 +51,12 @@ export component OscApps inherits Rectangle {
     Rectangle {
         x:32px; y:root.height - 69px; width:root.width - 64px; height:53px; border-radius:14px;
         background:@linear-gradient(180deg, #080808, #08080800); border-width:1px; border-color:#ffffff30;
+        Rectangle { width:parent.width; height:parent.height; border-radius:parent.border-radius; background:#3e3aab; opacity:0.035; }
         HorizontalLayout {
             x:(parent.width - self.width)/2; width:280px; spacing:20px;
             for id in [0,2,8,11]: Rectangle {
                 width:id == 11 ? 65px : 45px; height:53px;
-                Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:id == 11 ? 52px : 29px; height:id == 11 ? 35px : 29px; source:id == 0 ? @image-url("icons/osc-music-outline.svg") : root.apps[id].icon; image-fit:contain; colorize:quick.has-hover ? Theme.primary : #e0e5ef; }
+                Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:id == 11 ? 52px : 29px; height:id == 11 ? 35px : 29px; source:id == 0 ? @image-url("icons/RadioOutlined.svg") : root.apps[id].icon; image-fit:contain; colorize:quick.has-hover ? Theme.primary : #e0e5ef; }
                 quick := TouchArea { clicked=>{ root.launch(id); } }
             }
         }
