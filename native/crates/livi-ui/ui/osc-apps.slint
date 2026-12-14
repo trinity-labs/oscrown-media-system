@@ -56,7 +56,7 @@ export component OscApps inherits Rectangle {
             x:(parent.width - self.width)/2; width:280px; spacing:20px;
             for id in [0,2,8,11]: Rectangle {
                 width:id == 11 ? 65px : 45px; height:53px;
-                Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:id == 11 ? 52px : 29px; height:id == 11 ? 35px : 29px; source:id == 0 ? @image-url("icons/PlayCircleOutlined.svg") : root.apps[id].icon; image-fit:contain; colorize:quick.has-hover ? Theme.primary : #e0e5ef; }
+                Image { x:(parent.width - self.width)/2; y:(parent.height - self.height)/2; width:id == 11 ? 52px : id == 0 ? 31px : 29px; height:id == 11 ? 35px : id == 0 ? 31px : 29px; source:id == 0 ? @image-url("icons/PlayCircleOutlined.svg") : root.apps[id].icon; image-fit:contain; colorize:quick.has-hover ? Theme.primary : #e0e5ef; }
                 quick := TouchArea { clicked=>{ root.launch(id); } }
             }
         }
