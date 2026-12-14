@@ -40,7 +40,7 @@ export component OscApps inherits Rectangle {
             background:i == 9 ? #ffffff : i == 11 ? #004225 : app.available ? @linear-gradient(145deg, app.tint, app.tint.darker(0.18)) : #d3d3d3;
             border-width: app.available && (touch.has-hover || touch.pressed || root.selected==i) ? 2px : 1px;
             border-color: app.available && (touch.has-hover || touch.pressed || root.selected==i) ? (i == 9 || app.tint == #ffffff || app.tint == #000000 ? #ff7800 : i == 11 ? #004225 : app.tint).with-alpha(0.55) : i == 11 ? #004225 : #ffffff20;
-            if i != 9: Image { x:(parent.width - self.width)/2 - (i == 0 ? self.width * 0.0694 : 0px); y:(parent.height - self.height)/2 - (i == 0 ? self.height * 0.0171 : 0px); width:parent.width * (i == 11 ? 0.80 : 0.62); height:i == 11 ? self.width * 80 / 180 : parent.height * 0.62; source:app.icon; image-fit:contain; colorize:app.available ? #ffffff : #555555; }
+            if i != 9: Image { x:(parent.width - self.width)/2 - (i == 0 ? self.width * 0.0694 : 0px); y:(parent.height - self.height)/2 - (i == 0 ? self.height * 0.0171 : 0px); width:parent.width * (i == 11 ? 0.84 : 0.62); height:i == 11 ? self.width * 80 / 180 : parent.height * 0.62; source:app.icon; image-fit:contain; colorize:app.available ? #ffffff : #555555; }
             // Center the painted SVG bounds (x: 8..94.49, y: 9..86), not its uneven margins.
             if i == 9: Image { x:(parent.width - self.width)/2 - self.width * 0.01245; y:(parent.height - self.height)/2 + self.height * 0.025; width:parent.width * 0.64; height:parent.height * 0.64; source:app.icon; image-fit:contain; }
         }
